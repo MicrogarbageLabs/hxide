@@ -1,0 +1,14 @@
+# hxide builds itself with this. tests/*.c are its unit tests (hxtest.h).
+name    = hxide
+kind    = exe
+main    = src/main.c
+std.c   = c17
+cflags  = -Wall -Wextra -Wshadow
+incdir  = src include
+
+[debug]
+cflags = -O0 -g3 -fsanitize=address,undefined
+ldflags = -fsanitize=address,undefined
+
+[release]
+cflags = -O2 -DNDEBUG

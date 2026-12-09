@@ -1,0 +1,112 @@
+#!/bin/sh
+# run.sh HXIDE -- builds throwaway projects with hxide and checks what it does.
+# Uses clang if it's installed, else gcc (HXIDE_CC / HXIDE_CXX override).
+set -u
+HX=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+if [ -z "${HXIDE_CC:-}" ]; then
+    if command -v clang >/dev/null; then HXIDE_CC=clang; HXIDE_CXX=clang++; else HXIDE_CC=gcc; HXIDE_CXX=g++; fi
+fi
+export HXIDE_CC HXIDE_CXX
+T=$(mktemp -d /tmp/hxide-run-XXXXXX)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass + 1)); }
+bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
+check() { if eval "$1"; then ok; else bad "$2"; fi; }
+
+# ---- a C program: building, rebuilding only what changed ---------------------------
+P=$T/hello; mkdir -p $P/src $P/include && cd $P
+"$HX" init hello >/dev/null
+sed -i 's/^# incdir  = include/incdir = include/' hello.hxproj
+printf '#define GREETING "hi"\n' > include/greet.h
+printf '#include <stdio.h>\n#include "greet.h"\nint twice(int);\nint main(void) { printf("%%s %%d\\n", GREETING, twice(21)); return 0; }\n' > src/main.c
+printf 'int twice(int x) { return 2 * x; }\n' > src/twice.c
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ]' "first build: $out"
+check '[ "$(dist/debug/hello)" = "hi 42" ]' "the program runs"
+check '[ -f build/obj/debug/src/main.c.o ] && [ -f build/compile_commands.json ]' "objects and compile_commands.json where expected"
+check 'grep -q "\"file\": \"src/twice.c\"" build/compile_commands.json' "compile_commands lists the sources"
+out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "0 compiled, 2 up to date"' "nothing changed, nothing built: $out"
+sleep 0.01; touch include/greet.h
+out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "1 compiled, 1 up to date"' "a header change rebuilds only its user: $out"
+sed -i 's/^cflags  = -Wall -Wextra/cflags  = -Wall -Wextra -DEXTRA/' hello.hxproj
+out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "2 compiled"' "changed flags rebuild everything: $out"
+out=$("$HX" build release 2>&1); check '[ -x dist/release/hello ] && [ -d build/obj/release/src ]' "release goes to its own directories: $out"
+check 'grep -q -- "-O2" build/obj/release/src/main.c.o.cmd 2>/dev/null || grep -q -- "-O2" build/obj/release/src/main.c.cmd' "release uses release flags"
+
+# ---- a compile error, then the fix -------------------------------------------------
+printf 'int twice(int x) { return 2 * x }\n' > src/twice.c
+out=$("$HX" build 2>&1); rc=$?
+check '[ $rc -ne 0 ]' "a compile error fails the build"
+check 'echo "$out" | grep -q "src/twice.c:1"' "the error says where: $out"
+printf 'int twice(int x) { return 2 * x; }\n' > src/twice.c
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "1 compiled"' "after the fix it builds again: $out"
+
+# ---- excluding files -----------------------------------------------------------------
+mkdir -p old && printf 'this is not C\n' > old/broken.c && printf 'int keep_me(void) { return 7; }\n' > old/keep.c
+sed -i '/^name /a exclude = old/**' hello.hxproj
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ]' "an excluded broken file isn't built: $out"
+sed -i '/^exclude = old/a exclude = !old/keep.c' hello.hxproj
+out=$("$HX" files); check 'echo "$out" | grep -q "^src      old/keep.c" && echo "$out" | grep -q "^excluded old/broken.c"' "! brings one back: $out"
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ] && [ -f build/obj/debug/old/keep.c.o ]' "and it's built: $out"
+
+printf '[release]\nexclude = x\n' >> hello.hxproj
+out=$("$HX" build 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "hello.hxproj:[0-9]*: only cflags"' "a project key in a config section is an error, with its line: $out"
+sed -i '$d' hello.hxproj; sed -i '$d' hello.hxproj
+
+# ---- C and C++ together link with the C++ compiler --------------------------------
+P=$T/mixed; mkdir -p $P && cd $P
+printf 'name = mixed\n' > mixed.hxproj
+printf '#include <string>\nextern "C" int len(const char *s) { return (int)std::string(s).size(); }\n' > len.cpp
+printf '#include <stdio.h>\nint len(const char *);\nint main(void) { printf("%%d\\n", len("hello")); return 0; }\n' > main.c
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ] && [ "$(dist/debug/mixed)" = "5" ]' "C and C++ in one program: $out"
+
+# ---- libraries -------------------------------------------------------------------------
+P=$T/lib; mkdir -p $P && cd $P
+printf 'name = util\nkind = lib\n' > util.hxproj
+printf 'int add(int a, int b) { return a + b; }\n' > add.c
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ] && [ -f dist/debug/libutil.a ]' "a static library: $out"
+sed -i 's/kind = lib/kind = shared/' util.hxproj
+out=$("$HX" build 2>&1); check '[ $? -eq 0 ] && [ -f dist/debug/libutil.so ] && grep -q -- -fPIC build/obj/debug/add.c.cmd' "a shared library, built with -fPIC: $out"
+
+# ---- unit tests --------------------------------------------------------------------------
+P=$T/tested; mkdir -p $P/src $P/tests && cd $P
+printf 'name = tested\n' > tested.hxproj
+printf 'int add(int a, int b) { return a + b; }\n' > src/add.c
+printf '#include <stdio.h>\nint add(int, int);\nint main(void) { printf("%%d\\n", add(1, 2)); return 0; }\n' > src/main.c
+cat > tests/add_test.c <<'EOF'
+#include "hxtest.h"
+#include <stddef.h>
+#include <unistd.h>
+int add(int, int);
+TEST(adds) { CHECK_EQ(add(2, 2), 4); CHECK_STR("a", "a"); CHECK_NEAR(0.1 + 0.2, 0.3, 1e-12); }
+TEST(wrong) { CHECK_EQ(add(2, 2), 5); CHECK(1); }
+TEST(crashes) { volatile int *p = NULL; *p = 1; }
+TEST(hangs) { for (;;) pause(); }
+TEST(skips) { SKIP("not here"); }
+TEST(require_stops) { REQUIRE(0); CHECK_EQ(1, 2); }
+EOF
+out=$(HXTEST_TIMEOUT=1 "$HX" test --junit results.xml 2>&1); rc=$?
+check '[ $rc -eq 1 ]' "failing tests exit 1 (got $rc): $out"
+check '[ "$(dist/debug/tested)" = "3" ]' "the program is still built, with its main"
+check 'echo "$out" | grep -q "1 passed, 3 failed, 2 crashed, 1 skipped" || echo "$out" | grep -q "1 passed, 2 failed, 2 crashed, 1 skipped"' "counts: $out"
+check 'echo "$out" | grep -q "wrong (tests/add_test.c:6): tests/add_test.c:6: CHECK_EQ(add(2, 2), 5) failed: 4 != 5"' "a failure says what and where: $out"
+check 'echo "$out" | grep -q "hangs.*timed out after 1 s"' "a hang times out: $out"
+check 'echo "$out" | grep -q "crashes.*signal 11"' "a crash is caught: $out"
+check 'echo "$out" | grep -q "require_stops.*REQUIRE(0)" && ! echo "$out" | grep -q "CHECK_EQ(1, 2)"' "REQUIRE stops the test: $out"
+check '[ -f results.xml ] && grep -q "tests=\"6\" failures=\"2\" errors=\"2\" skipped=\"1\"" results.xml' "JUnit XML: $(cat results.xml 2>/dev/null | head -3)"
+check 'grep -q "<failure message=\"tests/add_test.c:6: CHECK_EQ(add(2, 2), 5) failed: 4 != 5\"" results.xml' "JUnit failure message"
+out=$("$HX" test --filter adds 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "1 passed, 0 failed"' "a filter runs only matching tests: $out"
+check 'grep -q "\"file\": \"tests/add_test.c\"" build/compile_commands.json' "test sources are in compile_commands.json too"
+
+# ---- clean -------------------------------------------------------------------------------
+"$HX" build release >/dev/null 2>&1
+"$HX" clean release >/dev/null
+check '[ ! -d dist/release ] && [ ! -d build/obj/release ] && [ -d dist/debug ]' "clean release keeps debug"
+"$HX" clean >/dev/null
+check '[ ! -d build ] && [ ! -d dist ]' "clean removes build/ and dist/"
+
+# ---- no compiler -----------------------------------------------------------------------
+out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
+
+echo "run.sh: $pass passed, $fail failed ($HXIDE_CC)"
+[ $fail -eq 0 ]
