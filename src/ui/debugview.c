@@ -45,8 +45,33 @@ static void rows(app *a) {
     if (!a->w->dbg.nframes) add_row(a, R_NOTE, 0, 0, NULL);
 }
 
-static hxu_unit list_height(app *a) { return a->w->ndrows * a->row_h + PAD; }
-static sbars dbg_bars(app *a) { return (sbars){ .y = &a->w->dbg_scroll, .h = list_height(a) }; }
+static int cols(const char *s) { int n = 0; for (; s && *s; s++) n += ((unsigned char)*s & 0xC0) != 0x80; return n; }
+
+/* where a variable's value starts: after its name, and at least two fifths across */
+static hxu_unit value_x(app *a, hxu_unit x, const dnode *n, hxu_unit bw) {
+    hxu_unit vx = x + cols(n->name) * a->char_w + HXU_DP(12);
+    return vx < bw * 2 / 5 ? bw * 2 / 5 : vx;
+}
+
+/* how wide the rows are, unscrolled: the widest name and value */
+static hxu_unit list_width(app *a) {
+    hxu_unit bw = a->dbg_body ? hxu_bounds(a->dbg_body).w : 0, wide = 0;
+    for (int i = 0; i < a->w->ndrows; i++) {
+        struct drow *r = &a->w->drows[i];
+        if (!r->n || (r->kind != R_FRAME && r->kind != R_WATCH && r->kind != R_VAR)) continue;
+        hxu_unit x = PAD + r->depth * INDENT + CHEV, right;
+        if (r->kind == R_FRAME) right = x + text_width(a->sans, a->fs, r->n->name) + HXU_DP(8) + text_width(a->sans, HXU_DP(12), r->n->value);
+        else right = value_x(a, x, r->n, bw) + cols(r->n->value) * a->char_w;
+        if (right > wide) wide = right;
+    }
+    return wide + PAD * 2;
+}
+
+static hxu_unit list_height(app *a) {                   /* room under the last row for the bar along the bottom */
+    int across = a->dbg_body && list_width(a) > hxu_bounds(a->dbg_body).w;
+    return a->w->ndrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+}
+static sbars dbg_bars(app *a) { return (sbars){ .y = &a->w->dbg_scroll, .h = list_height(a), .x = &a->w->dbg_x, .w = list_width(a) }; }
 
 static int row_at(app *a, hxu_unit y) {
     int i = (y + a->w->dbg_scroll - PAD / 2) / a->row_h;
@@ -84,6 +109,7 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_rect b = hxu_bounds(s);
     hxu_fill(c, b, 0, C_PANEL);
     rows(a);
+    scroll_by(&a->w->dbg_x, 0, 0, list_width(a), b.w);       /* rows went: not past the end */
     hxu_unit fs = HXU_DP(12);
     for (int i = a->w->dbg_scroll / a->row_h; i < a->w->ndrows; i++) {
         hxu_unit y = row_y(a, i);
@@ -115,7 +141,7 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
         int sel = r->kind == R_FRAME && r->index == a->w->dbg.sel && a->w->dbg.state == DBG_STOPPED;
         if (sel) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
         else if (i == a->dbg_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
-        hxu_unit x = PAD + r->depth * INDENT;
+        hxu_unit x = PAD + r->depth * INDENT - a->w->dbg_x;   /* rows scroll across; headings and the x stay */
         if (expandable(r)) chevron(c, x + CHEV / 2 - HXU_DP(2), cy, n->open);
         x += CHEV;
         if (r->kind == R_FRAME) {
@@ -123,9 +149,8 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
             hxu_draw_text(c, a->sans, fs, x + w + HXU_DP(8), base, n->value, -1, C_FAINT);
             continue;
         }
-        hxu_unit w = hxu_draw_text(c, a->mono, a->fs, x, base, n->name, -1, r->kind == R_WATCH ? 0xFF9CC2F7u : C_TEXT);
-        hxu_unit vx = x + w + HXU_DP(12);
-        if (vx < b.w * 2 / 5) vx = b.w * 2 / 5;
+        hxu_draw_text(c, a->mono, a->fs, x, base, n->name, -1, r->kind == R_WATCH ? 0xFF9CC2F7u : C_TEXT);
+        hxu_unit vx = value_x(a, x + a->w->dbg_x, n, b.w) - a->w->dbg_x;
         const char *v = n->loading && !*n->value ? "..." : n->value;
         hxu_draw_text(c, a->mono, a->fs, vx, base, v, -1, n->error ? C_FAINT : n->changed ? C_CHANGED : 0xFFB5BAC1u);
         if (r->kind == R_WATCH && i == a->dbg_hover) {     /* x: take it off */
@@ -206,7 +231,12 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
     switch (e->type) {
     case HXU_EV_WHEEL:
         rows(a);
-        scroll_by(&a->w->dbg_scroll, p->wheel_y, 3 * a->row_h, list_height(a), hxu_bounds(s).h);
+    {
+        int32_t dx = p->wheel_x, dy = p->wheel_y;
+        if (p->mods & HXU_MOD_SHIFT) { dx = dy; dy = 0; }
+        scroll_by(&a->w->dbg_scroll, dy, 3 * a->row_h, list_height(a), hxu_bounds(s).h);
+        scroll_by(&a->w->dbg_x, dx, 6 * a->char_w, list_width(a), hxu_bounds(s).w);
+    }
         a->dbg_hover = row_at(a, p->y);
         place_watch(a);
         hxu_invalidate(s);
@@ -231,7 +261,7 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
         int i = row_at(a, p->y);
         if (i < 0) return 1;
         struct drow *r = &a->w->drows[i];
-        hxu_unit cx = PAD + r->depth * INDENT;
+        hxu_unit cx = PAD + r->depth * INDENT - a->w->dbg_x;
         if (r->kind == R_ADD) watch_open(a);
         else if (r->kind == R_WATCH && p->x >= hxu_bounds(s).w - HXU_DP(26)) dbg_watch_remove(&a->w->dbg, r->index);
         else if (r->kind == R_FRAME && (p->x < cx || p->x >= cx + CHEV)) {   /* the frame: look at it */

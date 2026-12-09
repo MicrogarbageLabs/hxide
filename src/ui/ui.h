@@ -140,7 +140,7 @@ typedef struct ws {
     int         dbg_shown, debug_after_build;
     struct drow { int kind, depth, index; dnode *n; } *drows;
     int         ndrows, drows_cap;
-    hxu_unit    dbg_scroll;
+    hxu_unit    dbg_scroll, dbg_x;             /* scrolled down, and across */
     char       *exec_path, *sel_path;          /* real paths of the top frame and the one looked at */
     int         exec_line, sel_line;
     buf         prog_out;                      /* the program's unfinished last line */
