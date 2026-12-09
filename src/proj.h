@@ -18,6 +18,7 @@
 //     exclude = third_party/**   # gitignore-style; later lines win
 //     exclude = !third_party/keep.c
 //     test    = tests/**         # default: tests/** and test/**
+//     source  = ../lib/x.c       # a file from outside the folder, built in too
 //
 //     [debug]                    # added to the above (default -O0 -g3)
 //     cflags = -O0 -g3 -fsanitize=address
@@ -40,6 +41,7 @@ typedef struct {
     char   *cc, *cxx, *ar;   /* compilers: HXIDE_CC/CXX/AR, else the file's, else clang, clang++, ar */
     flagset base, debug, release;
     strv    incdirs, exclude, test;
+    strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
     int     test_given;
 } project;
 

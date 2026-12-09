@@ -4,6 +4,7 @@
 #include "build.h"
 #include "proj.h"
 #include "test.h"
+#include "ui/ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 static const char *USAGE =
     "usage: hxide [-p PROJECT] COMMAND [options]\n"
     "\n"
+    "  ide [debug|release] [--open FILE[:LINE]]   open the window (also with no command)\n"
     "  build [debug|release] [-j N] [-v]     compile and link into dist/CONFIG/\n"
     "  test  [debug|release] [-j N] [-v] [--filter TEXT] [--junit FILE]\n"
     "                                        build, then run the unit tests (exit 1 if any fail)\n"
@@ -59,8 +61,10 @@ int main(int argc, char **argv) {
     const char *proj_path = ".";
     int i = 1;
     if (i + 1 < argc && !strcmp(argv[i], "-p")) { proj_path = argv[i + 1]; i += 2; }
-    if (i >= argc || !strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) return usage();
+    if (i < argc && (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help"))) return usage();
+    if (i >= argc) return ui_main(proj_path, 0, NULL);
     const char *cmd = argv[i++];
+    if (!strcmp(cmd, "ide")) return ui_main(proj_path, argc - i, argv + i);
     if (!strcmp(cmd, "init")) return cmd_init(argc - i, argv + i);
 
     build_opts o = { "debug", 0, 0, 0 };
@@ -94,6 +98,7 @@ int main(int argc, char **argv) {
         strv s = { 0 }, t = { 0 }, x = { 0 };
         proj_scan(&p, &s, &t, &x);
         for (int k = 0; k < s.n; k++) printf("src      %s\n", s.v[k]);
+        for (int k = 0; k < p.extern_src.n; k++) printf("extern   %s\n", p.extern_src.v[k]);
         for (int k = 0; k < t.n; k++) printf("test     %s\n", t.v[k]);
         for (int k = 0; k < x.n; k++) printf("excluded %s\n", x.v[k]);
         sv_free(&s); sv_free(&t); sv_free(&x);
@@ -110,7 +115,8 @@ int main(int argc, char **argv) {
         o.tests = !strcmp(cmd, "test");
         build_result r;
         rc = build(&p, &o, &r);
-        if (rc) fprintf(stderr, "hxide: build failed (%d compiled, %d failed)\n", r.compiled, r.failed);
+        if (rc && r.failed) fprintf(stderr, "hxide: build failed (%d compiled, %d failed)\n", r.compiled, r.failed);
+        else if (rc) fprintf(stderr, "hxide: build failed\n");
         else if (!o.tests) printf("%s: %d compiled, %d up to date%s%s\n", o.config, r.compiled, r.up_to_date,
                                   r.output ? " -> " : "", r.output ? r.output : "");
         else if (!r.test_binary) { printf("no tests (files under tests/ or test/, or set test = in the project)\n"); }

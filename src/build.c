@@ -128,13 +128,32 @@ static void push_flags(strv *a, const project *p, const flagset *cfg, int cxx, i
     if (pic) sv_push(a, "-fPIC");
 }
 
+/* where a source's object goes: its path under build/obj/<cfg>/, and files from
+   outside the root (source = ../x/y.c) under ext/, with each .. as "up" */
+static char *obj_base(const char *cfg, const char *src) {
+    if (src[0] != '/' && !starts_with(src, "../")) return xprintf("build/obj/%s/%s", cfg, src);
+    buf b = { 0 };
+    buf_addf(&b, "build/obj/%s/ext", cfg);
+    for (const char *c = src; *c;) {
+        if (*c == '/') { c++; continue; }
+        const char *e = strchr(c, '/');
+        size_t n = e ? (size_t)(e - c) : strlen(c);
+        if (n == 2 && c[0] == '.' && c[1] == '.') buf_adds(&b, "/up");
+        else if (!(n == 1 && c[0] == '.')) { buf_add(&b, "/", 1); buf_add(&b, c, n); }
+        c += n;
+    }
+    return b.s;
+}
+
 static void plan_compile(jobs_t *J, const project *p, const char *cfg, const char *src, int test) {
     job *x = job_add(J);
     x->src = xstrdup(src);
-    x->obj = xprintf("build/obj/%s/%s.o", cfg, src);
-    x->dep = xprintf("build/obj/%s/%s.d", cfg, src);
-    x->cmdfile = xprintf("build/obj/%s/%s.cmd", cfg, src);
-    x->log = xprintf("build/obj/%s/%s.log", cfg, src);
+    char *base = obj_base(cfg, src);
+    x->obj = xprintf("%s.o", base);
+    x->dep = xprintf("%s.d", base);
+    x->cmdfile = xprintf("%s.cmd", base);
+    x->log = xprintf("%s.log", base);
+    free(base);
     x->cxx = is_cxx_file(src);
     int asm_ = ends_with(src, ".s") || ends_with(src, ".S");
     sv_push(&x->argv, x->cxx ? p->cxx : p->cc);
@@ -187,7 +206,11 @@ static int run_compiles(jobs_t *J, const project *p, const build_opts *o, build_
     int max = o->jobs > 0 ? o->jobs : (int)sysconf(_SC_NPROCESSORS_ONLN);
     if (max < 1) max = 1;
     int total = 0, done = 0, running = 0, next = 0, stop = 0;
-    for (int i = 0; i < J->n; i++) { if (J->v[i].needed) total++; else r->up_to_date++; }
+    for (int i = 0; i < J->n; i++) {
+        if (J->v[i].needed) { total++; continue; }
+        r->up_to_date++;
+        show_log(J->v[i].log);                        /* its warnings still stand until they're fixed */
+    }
     while (done < total) {
         while (!stop && running < max && next < J->n) {
             job *x = &J->v[next++];
@@ -335,6 +358,14 @@ int build(const project *p, const build_opts *o, build_result *r) {
     }
     strv srcs = { 0 }, tests = { 0 };
     proj_scan(p, &srcs, o->tests ? &tests : NULL, NULL);
+    for (int i = 0; i < p->extern_src.n; i++) {
+        if (mtime_ns(p->extern_src.v[i]) < 0) {
+            fprintf(stderr, "hxide: %s (source = in the project) isn't there\n", p->extern_src.v[i]);
+            sv_free(&srcs); sv_free(&tests);
+            return -1;
+        }
+        sv_push(&srcs, p->extern_src.v[i]);
+    }
     int any_cxx = 0;
     for (int i = 0; i < srcs.n; i++) any_cxx |= is_cxx_file(srcs.v[i]);
     if (any_cxx && !find_in_path(p->cxx)) {

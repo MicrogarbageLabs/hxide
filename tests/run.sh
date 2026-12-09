@@ -26,6 +26,11 @@ check '[ "$(dist/debug/hello)" = "hi 42" ]' "the program runs"
 check '[ -f build/obj/debug/src/main.c.o ] && [ -f build/compile_commands.json ]' "objects and compile_commands.json where expected"
 check 'grep -q "\"file\": \"src/twice.c\"" build/compile_commands.json' "compile_commands lists the sources"
 out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "0 compiled, 2 up to date"' "nothing changed, nothing built: $out"
+printf 'int twice(int x) { int unused = 1; return 2 * x; }\n' > src/twice.c
+"$HX" build >/dev/null 2>&1
+out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "src/twice.c:1:.*unused" && echo "$out" | grep -q "0 compiled"' "warnings of up-to-date files are shown again: $out"
+printf 'int twice(int x) { return 2 * x; }\n' > src/twice.c
+"$HX" build >/dev/null 2>&1
 sleep 0.01; touch include/greet.h
 out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "1 compiled, 1 up to date"' "a header change rebuilds only its user: $out"
 sed -i 's/^cflags  = -Wall -Wextra/cflags  = -Wall -Wextra -DEXTRA/' hello.hxproj

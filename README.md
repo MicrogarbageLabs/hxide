@@ -11,13 +11,29 @@ The plan:
 
 ## Status
 
-**Milestone 1, the build and test command line, works.** The editor, debugger and file tree come next (see the roadmap below).
+**Milestones 1 and 2 work.** The build and test command line works, and so does the window: a file tree with include boxes, a read-only code view, and build and test output with clickable errors. Editing and the debugger come next (see the roadmap below).
+
+## The window
+
+```sh
+hxide                 # or: hxide ide [release] [--open src/main.c:40]
+```
+
+- **File tree:** each source file has a box. Unticking it excludes the file and writes the smallest change to the project file: it removes a line that said the opposite, or adds `exclude = path` (or `exclude = !path` inside an excluded folder). Excluded files are struck through, and test files are pink and tagged `test`. Clicking a file opens it.
+- **Code view:** read-only for now. It draws only the lines on screen, so big files cost nothing. Arrows, Page Up/Down, Ctrl+Home/End and the wheel scroll it, and Shift+wheel scrolls sideways.
+- **Output:** builds and tests run in the background as `hxide build`/`hxide test`, the same commands CI uses. Errors are red, warnings yellow, notes grey, and passes green. Clicking a line with a location opens the file there, and F4 or F8 goes to the next error. Warnings from files that didn't need recompiling are shown again, so they stay visible until they're fixed.
+- **Keys:** Ctrl+B builds, Ctrl+T tests, Ctrl+R switches debug and release, Esc stops a run, and Ctrl+Q quits.
+- **Splitters** drag, and the cursor shows which way.
+- **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. That's how the window gets checked.
 
 ## Building hxide
 
+hxui is a sibling checkout, as hxui does with hxmix:
+
 ```sh
+ls ..                               # hxide  hxui
 sudo apt install clang lld lldb     # clang to build projects; lldb-dap later, for debugging
-make                                # bootstraps build/boot/hxide with the system's cc
+make                                # bootstraps build/boot/hxide with the system's cc (HXUI=../hxui)
 build/boot/hxide build              # from then on hxide builds itself (dist/debug/hxide)
 make test                           # its unit tests, then the end-to-end checks
 ```
@@ -53,6 +69,7 @@ libs    = m pthread
 exclude = third_party/**   # gitignore-style; later lines win
 exclude = !third_party/keep.c
 test    = tests/**         # test-only sources (default: tests/ and test/)
+source  = ../lib/x.c       # a file from outside the folder, built in too (objects in build/obj/<config>/ext/)
 
 [debug]                    # added on top for this config (default -O0 -g3)
 cflags  = -O0 -g3 -fsanitize=address
@@ -111,12 +128,13 @@ TEST(adds) {
 | | What |
 |---|---|
 | `tests/proj_test.c` (7 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers |
-| `tests/run.sh` (33 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
+| `tests/model_test.c` (4 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
+| `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
 
 ## Roadmap
 
-1. ~~**Build and test from the command line**~~ (this).
-2. **The window:** an hxui shell with a file tree that marks files included or excluded (it writes the same `exclude` lines), the build output pane with clickable errors, and a read-only code view that draws only the visible lines.
+1. ~~**Build and test from the command line.**~~
+2. ~~**The window:** a file tree that marks files included or excluded, build output with clickable errors, and a read-only code view.~~
 3. **Editing:** a piece table, tree-sitter highlighting, project-wide search and replace, clangd for completion (`compile_commands.json` is already written).
 4. **Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.
 5. **Rust:** `cargo` builds, and the same debugger.
