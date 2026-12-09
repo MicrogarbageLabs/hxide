@@ -3,7 +3,7 @@
 A small IDE and debugger for C, C++ and Rust on Linux, drawn with [hxui](../hxui) on the GPU.
 
 The plan:
-- **A project is a folder.** The root is the directory the project file is in. Every source file under it is built unless it's marked excluded, so there's no file list to maintain.
+- **A project is a folder.** The root is the directory the project file is in. Every source file under it is built unless it's marked excluded, so there's no file list to maintain. A Rust project is just its `Cargo.toml`.
 - **Clang builds**, debug and release. Objects go to `build/`, and what you ship goes to `dist/`, so the source tree stays clean.
 - **A debugger that shows the whole stack:** line stepping, breakpoints, watches, and a deep call stack where each frame expands to its locals. A pointer passed down shows the caller's variable changing too. It speaks the Debug Adapter Protocol through `lldb-dap`, so it reads the DWARF that clang and rustc produce. The same protocol later reaches microcontrollers over SWD through `probe-rs`, starting with the RP2040.
 - **A lean editor:** a file tree, project-wide search, and unit-test results in the IDE.
@@ -11,7 +11,7 @@ The plan:
 
 ## Status
 
-**Milestones 1, 2 and 4 work, and most of 3.** The build and test command line works. So does the window: a file tree with include boxes, an editor with C/C++ colours, clangd completion, find and replace, project-wide search, build and test output with clickable errors, and a debugger. Rust comes next (see the roadmap below).
+**Milestones 1, 2, 4 and 5 work, and most of 3.** The build and test command line works, for C, C++ and Rust. So does the window: a file tree with include boxes, an editor with C/C++ and Rust colours, clangd and rust-analyzer completion, find and replace, project-wide search, build and test output with clickable errors, and a debugger. Microcontrollers come next (see the roadmap below).
 
 ## The window
 
@@ -21,7 +21,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
 
 - **Projects in tabs:** a row of tabs under the menu bar, one per open project, each with its own files, build, clangd, debugger, output and debug pane. They all keep going in background tabs, so a server and its client (two separate projects) can be debugged at the same time. Keys and the toolbar act on the tab shown, and switching shows that project's files, call stack, watches and stopped line.
   - **The dot on a tab:** green while its program runs, yellow while it's stopped, blue while it builds, and grey once it has exited. A project that stops in the background gets a brighter dot, and the status bar says so ("client: stopped at breakpoint, net.c:88"). Switching to it shows where.
-  - **Opening and closing:** the + after the tabs, or File > Open Project (Ctrl+Shift+O), takes a .hxproj file or a folder with one in it, and `hxide ide --project PATH` opens more at the start. The x on a tab, middle-click, or File > Close Project closes it; unsaved files warn once. Ctrl+Shift+PageDown and Ctrl+Shift+PageUp move between projects.
+  - **Opening and closing:** the + after the tabs, or File > Open Project (Ctrl+Shift+O), takes a .hxproj file or a folder with one in it, and `hxide ide --project PATH` opens more at the start. A Cargo.toml, or a folder with one, opens a Rust project. The x on a tab, middle-click, or File > Close Project closes it; unsaved files warn once. Ctrl+Shift+PageDown and Ctrl+Shift+PageUp move between projects.
   - **One window per project:** a project open in two hxide windows would share build/, dist/ and its breakpoints, so the second one warns. `.hxide/lock` is held while it's open.
 - **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build and a debug/release dropdown; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
 - **Open File** (Ctrl+O) is a file browser: a path you can type, with the folder it names listed below and narrowed to what starts with what you've typed after the last slash. Folders come first and hidden files show when you type a dot. Up and Down pick, Tab completes, and Enter or a click opens a folder or the file. Backspace past a slash goes up a folder, and Project, Home and / jump. `~` is your home folder. Files outside the project open too.
@@ -47,6 +47,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
   - **Go to definition:** F12 or Ctrl+click goes there, even into system headers, and Alt+Left goes back.
   - **Diagnostics:** clangd's warnings and errors are wavy lines with a dot in the gutter. The message for the caret's line shows in the status bar.
   - **Sync:** edits are sent 300 ms after you stop typing, and straight away before a request.
+- **rust-analyzer** does the same for a Rust project: completion, go to definition and diagnostics. It's found in `$PATH` or `~/.cargo/bin` (`rustup component add rust-analyzer rust-src`), or set with `HXIDE_RUST_ANALYZER`, and `none` turns it off. Its log is `build/rust-analyzer.log`, and its own `cargo check` works in `build/rust-analyzer/`, apart from the build's.
 - **Debugger:** F5 builds and runs the program under `lldb-dap` (found by itself, or set with `HXIDE_LLDB_DAP`), with `args =` from the project file. Its log is `build/lldb-dap.log`.
   - **Breakpoints:** click the column left of the line numbers, or press F9. They're kept while you edit, moving with their lines, and between runs in `.hxide/session`. While debugging, a hollow circle is one the debugger couldn't place yet.
   - **Stepping:** F5 continues, F10 steps over, F11 steps in, and Shift+F11 steps out. F6 pauses and Shift+F5 stops. The toolbar has the same buttons. The line it's stopped on is yellow with an arrow.
@@ -55,6 +56,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
   - **Clicking a frame** shows its line in green and evaluates the watches there. Stopped inside libc, the first frame with source is chosen.
   - **Watches:** click "+ add a watch", or Shift+F9 for the selection or the name at the caret (`p->next.x` included). The x on a watch removes it, and watches are kept in `.hxide/session`.
   - **Output:** what the program prints goes to the output pane, followed by its exit code.
+  - **Rust:** the toolchain's own formatters are loaded, so a `String` shows `"item 0"`, a `Vec` its size and items, and an enum its variant, such as `Circle{r:2}`. With `rust-src` installed, frames inside `std` open its source. lldb 18 lacks two calls the formatters make, so hxide adds them when they're missing.
 - **Project search:** Ctrl+Shift+F searches every file in the project, using what's being edited for open files. It searches for the find field's text, or the word at the caret. Results go to the output pane and are clickable.
 - **Keys:**
 
@@ -109,6 +111,24 @@ hxide clean [release]
 
 `-j N` sets the number of compiles at once (default: one per CPU), and `-v` prints each command. `-p PATH` picks the project file. Otherwise hxide looks in the current directory and then the ones above it.
 
+## Rust
+
+A folder with a `Cargo.toml` is a project, with no `.hxproj` needed:
+
+```sh
+cargo new hello && cd hello
+hxide build                 # cargo build: dist/debug/hello
+hxide test --junit out.xml  # cargo test, read into the same report and JUnit as C tests
+hxide clean [release]       # cargo clean, and dist/
+```
+
+- **Where things go:** cargo works in `build/cargo/` (its `CARGO_TARGET_DIR`), not `target/`, and the programs it makes are copied to `dist/<config>/`. Debug is cargo's dev profile, and release is `--release`.
+- **Errors** are cargo's short form (`src/main.rs:3:5: error[E0425]: ...`), which the output pane opens. A test build's repeated warnings are shown once.
+- **Tests:** each `test ... ok/FAILED/ignored` line is read as it comes. A failure gets the file and line where it panicked, and the panic's message. A doctest's place comes from its name. `--filter` goes to the tests.
+- **Files:** `src/` is built, and `tests/` and `benches/` are tests. Cargo decides what's built, so there are no include boxes.
+- **Finding cargo:** when it isn't in `$PATH`, `$CARGO_HOME/bin` or `~/.cargo/bin` is used, so a window started from the desktop finds it too.
+- **A .hxproj beside Cargo.toml** with `build = cargo` adds the keys cargo has no place for: `args =` for the debugged program, and `main = NAME` to pick which program is debugged when there are several.
+
 ## The project file
 
 ```ini
@@ -148,6 +168,7 @@ build/obj/<config>/<source path>.o   objects, with .d (headers read), .cmd (the 
 build/<config>/<name>-tests          the test binary
 build/<config>/test-results.jsonl    the last run's results
 build/compile_commands.json          for clangd and the editor
+build/cargo/                         a Rust project's cargo files (CARGO_TARGET_DIR)
 dist/<config>/<name>                 the program, lib<name>.a or lib<name>.so
 .hxide/session                       the window's breakpoints and watches
 .hxide/lock                          held while a window has the project open
@@ -188,13 +209,14 @@ TEST(adds) {
 |---|---|
 | `tests/proj_test.c` (7 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers |
 | `tests/edit_test.c` (11 tests) | the text model: undo a word at a time and back to unmodified, typing over a selection, Enter's indent and braces, soft-tab backspace, block indent and outdent, comments, word and line moves through UTF-8 and tabs, word and line selection, find wrapping both ways with case and whole word, replace and replace all as one step, paste and CRLF round trips, permissions kept |
-| `tests/hilite_test.c` (4 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines |
+| `tests/hilite_test.c` (5 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines. The Rust lexer: keywords, types and capitalised names, macros, attributes, lifetimes and char literals, `0..10` ranges, raw strings, strings and comments across lines |
+| `tests/cargo_test.c` (3 tests) | reading `cargo test` output: passes, failures with where they panicked and the message, ignored tests with their reason, doctests' places; a Cargo.toml found from a folder inside it, its package name, program or library, Rust file classes, and a `.hxproj` with `build = cargo` beside it |
 | `tests/json_test.c` (4 tests) | the JSON clangd sends: nested lookups, escapes and surrogate pairs, broken input refused, too-deep input refused without a stack overflow, strings written and read back |
 | `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
 | `tests/debug_test.c` (3 tests) | a session with the real `lldb-dap` (skipped without it or clang) on a program built for the test: a breakpoint verified and hit with its arguments passed, the frames' names, lines and files, locals of the top frame and of a caller opened, a step showing the caller's `count` change through a pointer and marked, what stays open across steps, a struct seen through a pointer changing, watches evaluated in a chosen frame, the program's output and exit code. Also an adapter that isn't there, and breakpoints moving with edited lines |
 | `tests/fileops_test.c` (3 tests) | making files and folders (with the folders above them, and not twice); copying a folder whole (modes kept, links staying links), not over what's there or into itself; moving; names not taken ("x copy.c", "x copy 2.c"); the trash, in a trash of the test's own: a folder moved whole with what's in it, its `.trashinfo` with the original path (spaces escaped) and the date, a second thing of the same name getting `.2`, and refusing what isn't there, `/`, and what's already in the trash |
 | `tests/model_test.c` (5 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
-| `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
+| `tests/run.sh` (49 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
 
 ## Roadmap
 
@@ -202,5 +224,5 @@ TEST(adds) {
 2. ~~**The window:** a file tree that marks files included or excluded, build output with clickable errors, and a read-only code view.~~
 3. **Editing.** ~~Editing, undo, find and replace, project search, C/C++ colours, clangd completion, go to definition and diagnostics.~~ Still to come: hover info and signature help, replacing across the project, and tree-sitter in place of the lexer.
 4. ~~**Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.~~ Still to come: conditional breakpoints, values on hover, editing a value, and threads other than the one that stopped.
-5. **Rust:** `cargo` builds, and the same debugger.
+5. ~~**Rust:** `cargo` builds and tests, rust-analyzer, Rust colours, and the same debugger with Rust's formatters.~~
 6. **Microcontrollers:** RP2040 over SWD through `probe-rs`'s DAP server, then more targets.

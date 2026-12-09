@@ -66,7 +66,7 @@ TEST(debugs_a_program) {
     strv args = { 0 };
     sv_push(&args, "hello world");
     char err[256];
-    REQUIRE(dbg_start(&d, adapter, exe, &args, dir, NULL, NULL, NULL, err, sizeof err) == 0);
+    REQUIRE(dbg_start(&d, adapter, exe, &args, NULL, dir, NULL, NULL, NULL, err, sizeof err) == 0);
 
     /* stopped in bump, called from main */
     WAIT(&d, SETTLED(&d) && d.nframes >= 2 && d.frames[0]->nkids);
@@ -139,7 +139,7 @@ TEST(an_adapter_that_is_not_there) {
     dbg d;
     dbg_init(&d, notify, NULL);
     char err[256];
-    REQUIRE(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) == 0);
+    REQUIRE(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) == 0);
     WAIT(&d, d.state == DBG_OFF);
     dbg_free(&d);
 }

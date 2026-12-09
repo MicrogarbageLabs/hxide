@@ -81,9 +81,14 @@ int is_cxx_file(const char *rel) {
     return ends_with(rel, ".cc") || ends_with(rel, ".cpp") || ends_with(rel, ".cxx") || ends_with(rel, ".c++");
 }
 
-/* build output and hidden directories are never sources */
+static int under(const char *rel, const char *dir) {
+    size_t n = strlen(dir);
+    return !strncmp(rel, dir, n) && (!rel[n] || rel[n] == '/');
+}
+
+/* build output and hidden directories are never sources (nor cargo's target/) */
 static int always_out(const char *rel) {
-    if (starts_with(rel, "build/") || !strcmp(rel, "build") || starts_with(rel, "dist/") || !strcmp(rel, "dist")) return 1;
+    if (under(rel, "build") || under(rel, "dist") || under(rel, "target")) return 1;
     for (const char *c = rel; *c; c++)
         if (*c == '.' && (c == rel || c[-1] == '/') && c[1] && c[1] != '/') return 1;
     return 0;
@@ -100,6 +105,11 @@ static int listed(const strv *pats, const char *rel) {
 }
 
 int proj_classify(const project *p, const char *rel) {
+    if (p->cargo) {                                  /* cargo's layout says it all */
+        if (!ends_with(rel, ".rs") || rel[0] == '.' || starts_with(rel, "../") || always_out(rel)) return FILE_OTHER;
+        if (under(rel, "tests") || under(rel, "benches") || strstr(rel, "/tests/") || strstr(rel, "/benches/")) return FILE_TEST;
+        return FILE_SOURCE;
+    }
     if (!is_source_file(rel)) return FILE_OTHER;
     if (always_out(rel) || listed(&p->exclude, rel)) return FILE_EXCLUDED;
     return listed(&p->test, rel) ? FILE_TEST : FILE_SOURCE;
@@ -169,6 +179,11 @@ static char *find_project(const char *start, char *err, size_t nerr) {
             sv_free(&found); free(dir);
             return f;
         }
+        if (!found.n) {                               /* a Rust project needs no .hxproj */
+            char *cargo = xprintf("%s/Cargo.toml", strcmp(dir, "/") ? dir : "");
+            if (!access(cargo, R_OK)) { free(dir); return cargo; }
+            free(cargo);
+        }
         if (found.n > 1) {
             snprintf(err, nerr, "%s has %d project files; pick one with -p", dir, found.n);
             sv_free(&found); free(dir);
@@ -179,14 +194,71 @@ static char *find_project(const char *start, char *err, size_t nerr) {
         if (!slash || slash == dir) break;
         *slash = 0;
     }
-    snprintf(err, nerr, "no .hxproj file in %s or above it", start);
+    snprintf(err, nerr, "no .hxproj or Cargo.toml in %s or above it", start);
     free(dir);
     return NULL;
+}
+
+/* [package] name = "..." from a Cargo.toml; NULL if it has none (a workspace) */
+static char *cargo_name(const char *manifest) {
+    char *t = read_file(manifest, NULL);
+    if (!t) return NULL;
+    char *name = NULL;
+    int in_package = 0;
+    for (char *line = t, *next; line && !name; line = next) {
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        char *s = trim(line);
+        if (*s == '[') { in_package = !strncmp(s, "[package]", 9); continue; }
+        if (!in_package || strncmp(s, "name", 4)) continue;
+        s = trim(s + 4);
+        if (*s != '=') continue;
+        s = trim(s + 1);
+        if (*s != '"' && *s != '\'') continue;
+        char *e = strchr(s + 1, *s);
+        if (e) name = xprintf("%.*s", (int)(e - s - 1), s + 1);
+    }
+    free(t);
+    return name;
+}
+
+/* what cargo makes: a program if there's src/main.rs or src/bin/ or a [[bin]] */
+static int cargo_has_program(const char *root, const char *manifest) {
+    char *m = xprintf("%s/src/main.rs", root), *b = xprintf("%s/src/bin", root);
+    int yes = !access(m, R_OK) || is_dir(b);
+    free(m); free(b);
+    if (!yes) {
+        char *t = read_file(manifest, NULL);
+        yes = t && (strstr(t, "[[bin]]") || strstr(t, "[workspace]"));   /* a workspace's members may have them */
+        free(t);
+    }
+    return yes;
+}
+
+static int load_cargo(project *p) {
+    p->cargo = 1;
+    p->manifest = xprintf("%s/Cargo.toml", p->root);
+    char *n = cargo_name(p->manifest);
+    if (n && !p->name) p->name = n; else free(n);
+    if (!p->name) {                                  /* a workspace: the folder's name */
+        const char *slash = strrchr(p->root, '/');
+        p->name = xstrdup(slash && slash[1] ? slash + 1 : "app");
+    }
+    if (!p->kind) p->kind = xstrdup(cargo_has_program(p->root, p->manifest) ? "exe" : "lib");
+    return 0;
 }
 
 int proj_load(const char *path, project *p, char *err, size_t nerr) {
     memset(p, 0, sizeof *p);
     if (!(p->file = find_project(path, err, nerr))) return -1;
+    if (ends_with(p->file, "/Cargo.toml") || !strcmp(p->file, "Cargo.toml")) {
+        p->root = xstrdup(p->file);
+        char *slash = strrchr(p->root, '/');
+        if (slash) *slash = 0;
+        if (!*p->root) { free(p->root); p->root = xstrdup("/"); }
+        load_cargo(p);
+        goto defaults;
+    }
     char *text = read_file(p->file, NULL);
     if (!text) { snprintf(err, nerr, "can't read %s", p->file); proj_free(p); return -1; }
     p->root = xstrdup(p->file);
@@ -239,15 +311,27 @@ int proj_load(const char *path, project *p, char *err, size_t nerr) {
         else if (!strcmp(k, "test")) { split_words(v, &p->test); p->test_given = 1; }
         else if (!strcmp(k, "source")) split_words(v, &p->extern_src);
         else if (!strcmp(k, "args")) split_words(v, &p->args);
+        else if (!strcmp(k, "build")) {
+            if (!strcmp(v, "cargo")) p->cargo = 1;
+            else if (strcmp(v, "hxide")) bad = snprintf(err, nerr, "%s:%d: build is hxide or cargo", p->file, lineno);
+        }
         else bad = snprintf(err, nerr, "%s:%d: unknown key '%s'", p->file, lineno, k);
     }
     free(text);
     if (bad) { proj_free(p); return -1; }
 
+    if (p->cargo) {
+        char *m = xprintf("%s/Cargo.toml", p->root);
+        int there = !access(m, R_OK);
+        free(m);
+        if (!there) { snprintf(err, nerr, "%s: build = cargo, but there's no Cargo.toml beside it", p->file); proj_free(p); return -1; }
+        load_cargo(p);
+    }
     if (!p->name) {                                  /* the file's own name */
         const char *b = strrchr(p->file, '/') + 1;
         p->name = xprintf("%.*s", (int)(strlen(b) - strlen(".hxproj")), b);
     }
+defaults:
     if (!p->kind) p->kind = xstrdup("exe");
     if (!p->std_c) p->std_c = xstrdup("c17");
     if (!p->std_cxx) p->std_cxx = xstrdup("c++20");
@@ -265,7 +349,7 @@ static void flags_free(flagset *f) { sv_free(&f->cflags); sv_free(&f->cxxflags);
 
 void proj_free(project *p) {
     free(p->root); free(p->file); free(p->name); free(p->kind); free(p->main);
-    free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar);
+    free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar); free(p->manifest);
     flags_free(&p->base); flags_free(&p->debug); flags_free(&p->release);
     sv_free(&p->incdirs); sv_free(&p->exclude); sv_free(&p->test); sv_free(&p->extern_src); sv_free(&p->args);
     memset(p, 0, sizeof *p);

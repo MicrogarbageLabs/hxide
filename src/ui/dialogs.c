@@ -324,8 +324,8 @@ static void choose(app *a, int row) {               /* Enter or a double click o
     char *full = xprintf("%s%s%s", D.dir, e->name, e->dir ? "/" : "");
     if (e->dir) set_text(a, full);
     else if (D.mode == BROWSE_PROJECT) {
-        if (ends_with(full, ".hxproj")) { dlg_close(a); project_open_path(a, full); }
-        else say(a, 1, "%s isn't a project file (.hxproj)", e->name);
+        if (ends_with(full, ".hxproj") || !strcmp(e->name, "Cargo.toml")) { dlg_close(a); project_open_path(a, full); }
+        else say(a, 1, "%s isn't a project file (.hxproj or Cargo.toml)", e->name);
     }
     else if (D.mode == BROWSE_OPEN) open_path(a, full);
     else set_text(a, full);                           /* making: start from its name */
@@ -356,11 +356,11 @@ static void browse_enter(app *a) {
         if (there && S_ISDIR(st.st_mode)) {
             DIR *dd = opendir(path);
             struct dirent *de;
-            while (dd && (de = readdir(dd))) if (ends_with(de->d_name, ".hxproj")) has = 1;
+            while (dd && (de = readdir(dd))) if (ends_with(de->d_name, ".hxproj") || !strcmp(de->d_name, "Cargo.toml")) has = 1;
             if (dd) closedir(dd);
         }
-        if ((there && !S_ISDIR(st.st_mode) && ends_with(path, ".hxproj")) || has) { char *p = xstrdup(path); dlg_close(a); project_open_path(a, p); free(p); }
-        else if (there && S_ISDIR(st.st_mode)) { if (path[n - 1] != '/') { char *d = xprintf("%s/", path); set_text(a, d); free(d); } else say(a, 1, "no .hxproj in this folder"); }
+        if ((there && !S_ISDIR(st.st_mode) && (ends_with(path, ".hxproj") || ends_with(path, "/Cargo.toml"))) || has) { char *p = xstrdup(path); dlg_close(a); project_open_path(a, p); free(p); }
+        else if (there && S_ISDIR(st.st_mode)) { if (path[n - 1] != '/') { char *d = xprintf("%s/", path); set_text(a, d); free(d); } else say(a, 1, "no .hxproj or Cargo.toml in this folder"); }
         else say(a, 1, "no project at %s", path);
     } else if (D.mode == BROWSE_OPEN) {
         if (there && S_ISDIR(st.st_mode)) { if (path[n - 1] != '/') { char *d = xprintf("%s/", path); set_text(a, d); free(d); } }
@@ -670,7 +670,7 @@ void dialog_browse(app *a, int mode) {
         "Open a file: type a path, or pick from the list (Tab completes, Enter opens a folder)",
         "New file: pick the folder, then type the name, any extension",
         "New folder: pick where, then type its name",
-        "Open a project: its .hxproj, or a folder with one in it (type the folder, then Enter)" };
+        "Open a project: its .hxproj or Cargo.toml, or a folder with one in it (type the folder, then Enter)" };
     D.mode = mode;
     dlg_show(a, DLG_BROWSE, titles[mode], mode == BROWSE_OPEN ? "/path/to/file" : "name");
     char *start = NULL;                              /* where the file being edited is, or the project */

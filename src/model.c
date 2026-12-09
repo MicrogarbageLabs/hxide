@@ -96,7 +96,8 @@ int is_header_file(const char *rel) {
 
 static int in_project(const fnode *n) {
     if (n->outside) return 1;
-    if (!n->is_dir) return n->kind != FILE_OTHER || is_header_file(n->rel) || ends_with(n->rel, ".hxproj");
+    if (!n->is_dir) return n->kind != FILE_OTHER || is_header_file(n->rel) || ends_with(n->rel, ".hxproj") ||
+                           !strcmp(n->name, "Cargo.toml");
     for (int i = 0; i < n->nkids; i++) if (in_project(n->kids[i])) return 1;
     return 0;
 }

@@ -21,6 +21,12 @@
 //     source  = ../lib/x.c       # a file from outside the folder, built in too
 //     args    = --verbose in.txt # the program's arguments when it's debugged
 //
+// A Rust project needs no project file: a folder with a Cargo.toml opens as one,
+// cargo builds it, and the file classes come from cargo's layout (src/ is built,
+// tests/ and benches/ are tests; nothing is left out by hand). A .hxproj beside
+// the Cargo.toml with `build = cargo` does the same and can add `args =`, and
+// `main =` to pick which of several programs is debugged.
+//
 //     [debug]                    # added to the above (default -O0 -g3)
 //     cflags = -O0 -g3 -fsanitize=address
 //     ldflags = -fsanitize=address
@@ -45,9 +51,12 @@ typedef struct {
     strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
     strv    args;            /* args = : what the program is debugged with */
     int     test_given;
+    int     cargo;           /* built by cargo: Cargo.toml, or build = cargo */
+    char   *manifest;        /* <root>/Cargo.toml, for a cargo project */
 } project;
 
-/* path: a .hxproj file, or a directory to look in (and above). 0 ok; else err says why. */
+/* path: a .hxproj file, a Cargo.toml, or a directory to look in (and above: the
+   nearest folder with either; a .hxproj wins over a Cargo.toml beside it). 0 ok; else err says why. */
 int  proj_load(const char *path, project *p, char *err, size_t nerr);
 void proj_free(project *p);
 const flagset *proj_config(const project *p, const char *cfg);   /* NULL: not debug or release */

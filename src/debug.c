@@ -401,6 +401,8 @@ static void on_event(dbg *d, const json *m) {
         if (!strcmp(cat, "telemetry")) return;
         int program = !strcmp(cat, "stdout") || !strcmp(cat, "stderr");
         if (!strcmp(cat, "stderr") && starts_with(out, "error: ") && strstr(out, ": DW_")) return;   /* lldb on libc's debug info */
+        if (d->state == DBG_STARTING && !program && (starts_with(out, "Running initCommands:") || starts_with(out, "(lldb) ")))
+            return;                                   /* the start-up commands said back */
         say(d, program ? DBG_N_OUTPUT : DBG_N_CONSOLE, out);
     } else if (!strcmp(ev, "exited")) {
         d->exit_code = (int)json_num(json_get(body, "exitCode"), 0);
@@ -467,8 +469,8 @@ char *dbg_find_adapter(void) {
     return NULL;
 }
 
-int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const char *cwd, const char *log,
-              void (*wake)(void *), void *wake_ctx, char *err, size_t nerr) {
+int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const strv *init, const char *cwd,
+              const char *log, void (*wake)(void *), void *wake_ctx, char *err, size_t nerr) {
     if (d->r) { snprintf(err, nerr, "already debugging"); return -1; }
     char *argv[] = { (char *)adapter, NULL };
     d->r = rpc_start(argv, log, wake, wake_ctx);
@@ -488,6 +490,8 @@ int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args
     json_put_str(&b, cwd);
     buf_adds(&b, ",\"args\":[");
     for (int i = 0; args && i < args->n; i++) { if (i) buf_adds(&b, ","); json_put_str(&b, args->v[i]); }
+    buf_adds(&b, "],\"initCommands\":[");
+    for (int i = 0; init && i < init->n; i++) { if (i) buf_adds(&b, ","); json_put_str(&b, init->v[i]); }
     buf_adds(&b, "],\"stopOnEntry\":false}");
     req(d, "launch", b.s, P_LAUNCH, NULL);       /* the adapter takes it after initialize */
     buf_free(&b);

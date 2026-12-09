@@ -302,7 +302,7 @@ void file_menu(app *a, const char *path, int is_dir, hxu_unit gx, hxu_unit gy, i
     size_t rn = strlen(a->w->proj.root);
     int in_root = !strncmp(path, a->w->proj.root, rn) && path[rn] == '/';
     char *rel = in_root ? xstrdup(path + rn + 1) : NULL;
-    int buildable = rel && (is_dir || is_source_file(rel));
+    int buildable = rel && !a->w->proj.cargo && (is_dir || is_source_file(rel));
     int excluded = rel && proj_classify(&a->w->proj, rel) == FILE_EXCLUDED;
     char paste[64];
     snprintf(paste, sizeof paste, "Paste%s", a->fclip.n ? (a->fclip_cut ? " (move here)" : " (copy here)") : "");

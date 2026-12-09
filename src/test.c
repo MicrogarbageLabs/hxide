@@ -34,7 +34,7 @@ static const char *json_str(const char *p, char **out) {
     return p;
 }
 
-static void add_case(test_report *r, const test_case *c) {
+void test_add(test_report *r, const test_case *c) {
     if (r->n == r->cap) { r->cap = r->cap ? r->cap * 2 : 32; r->v = xrealloc(r->v, sizeof *r->v * (size_t)r->cap); }
     r->v[r->n++] = *c;
     if (!strcmp(c->status, "pass")) r->pass++;
@@ -73,7 +73,7 @@ int read_results(const char *jsonl, test_report *r) {
         if (!c.name || !c.status) { free(c.name); free(c.file); free(c.status); free(c.message); continue; }
         if (!c.file) c.file = xstrdup("");
         if (!c.message) c.message = xstrdup("");
-        add_case(r, &c);
+        test_add(r, &c);
     }
     free(t);
     return 0;

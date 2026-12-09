@@ -85,7 +85,7 @@ void lsp_reply(lsp *l, const json *id, const char *result) {
 
 /* ---- the session ------------------------------------------------------------------ */
 
-lsp *lsp_start(char *const argv[], const char *root, const char *log, void (*wake)(void *), void *ctx) {
+lsp *lsp_start(char *const argv[], const char *root, const char *log, const char *options, void (*wake)(void *), void *ctx) {
     rpc *r = rpc_start(argv, log, wake, ctx);
     if (!r) return NULL;
     lsp *l = xmalloc(sizeof *l);
@@ -97,6 +97,7 @@ lsp *lsp_start(char *const argv[], const char *root, const char *log, void (*wak
     buf p = { 0 };
     buf_addf(&p, "{\"processId\":%d,\"rootUri\":", (int)getpid());
     json_put_str(&p, uri);
+    if (options && *options) buf_addf(&p, ",\"initializationOptions\":%s", options);
     buf_adds(&p, ",\"clientInfo\":{\"name\":\"hxide\"},\"capabilities\":{"
                  "\"general\":{\"positionEncodings\":[\"utf-8\"]},"
                  "\"offsetEncoding\":[\"utf-8\"],"

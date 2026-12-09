@@ -38,7 +38,7 @@ TEST(uris) {
 TEST(talks_to_a_server) {
     if (access("/usr/bin/python3", X_OK)) SKIP("no python3");
     char *argv[] = { "python3", "tests/fake_lsp.py", NULL };
-    lsp *l = lsp_start(argv, "/tmp/proj", NULL, wake, NULL);
+    lsp *l = lsp_start(argv, "/tmp/proj", NULL, NULL, wake, NULL);
     REQUIRE(l);
     /* sent before initialize is answered: it waits, and goes after initialized */
     lsp_notify(l, "textDocument/didOpen", "{\"textDocument\":{\"uri\":\"file:///tmp/proj/a.c\",\"languageId\":\"c\",\"version\":1,\"text\":\"int main(){\\n    int x;\\n}\"}}");
@@ -69,7 +69,7 @@ TEST(talks_to_a_server) {
 
 TEST(a_server_that_is_not_there) {
     char *argv[] = { "no-such-language-server", NULL };
-    lsp *l = lsp_start(argv, "/tmp", NULL, NULL, NULL);
+    lsp *l = lsp_start(argv, "/tmp", NULL, NULL, NULL, NULL);
     REQUIRE(l);                                      /* the exec fails in the child */
     for (int i = 0; i < 300 && lsp_alive(l); i++) { struct timespec t = { 0, 10000000 }; nanosleep(&t, NULL); }
     CHECK(!lsp_alive(l));

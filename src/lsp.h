@@ -1,4 +1,4 @@
-/* lsp.h -- a language server client (clangd): JSON-RPC over the server's stdin and
+/* lsp.h -- a language server client (clangd, rust-analyzer): JSON-RPC over the server's stdin and
  * stdout, with Content-Length framing.
  *
  * A thread reads what the server says and calls `wake` (from that thread) when
@@ -14,8 +14,10 @@
 
 typedef struct lsp lsp;
 
-/* argv[0] is looked up in $PATH; root is the project folder; the server's stderr goes to log (may be NULL). */
-lsp  *lsp_start(char *const argv[], const char *root, const char *log, void (*wake)(void *ctx), void *ctx);
+/* argv[0] is looked up in $PATH; root is the project folder; the server's stderr goes to log (may be NULL);
+   options (JSON, may be NULL) are the server's initializationOptions. */
+lsp  *lsp_start(char *const argv[], const char *root, const char *log, const char *options,
+                void (*wake)(void *ctx), void *ctx);
 int   lsp_request(lsp *l, const char *method, const char *params_json);   /* the request's id */
 void  lsp_notify(lsp *l, const char *method, const char *params_json);
 void  lsp_reply(lsp *l, const json *id, const char *result_json);   /* to a request the server made */

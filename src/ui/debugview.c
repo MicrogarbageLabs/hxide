@@ -7,11 +7,15 @@
  */
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
+#include "cargo.h"
 #include "ui.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define PAD    HXU_DP(8)
 #define INDENT HXU_DP(14)
@@ -410,22 +414,77 @@ void debug_start(app *a) {
     if (!a->w->running) a->w->debug_after_build = 0;
 }
 
+/* what's debugged, from the root: dist/<config>/<name> -- for cargo, `main =` if
+   it's given, else the package's name, else the only program cargo made */
+static char *program_of(app *a) {
+    const project *p = &a->w->proj;
+    char *rel = xprintf("dist/%s/%s", a->w->config, p->main && p->cargo ? p->main : p->name);
+    if (!p->cargo || !access(rel, X_OK)) return rel;
+    free(rel);
+    rel = NULL;
+    char *dir = xprintf("dist/%s", a->w->config);
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int n = 0;
+    while (d && (e = readdir(d))) {
+        char *f = xprintf("%s/%s", dir, e->d_name);
+        struct stat st;
+        if (e->d_name[0] != '.' && !stat(f, &st) && S_ISREG(st.st_mode) && (st.st_mode & 0111) && !ends_with(f, ".so")) {
+            n++;
+            free(rel);
+            rel = f;
+        } else free(f);
+    }
+    if (d) closedir(d);
+    free(dir);
+    if (n == 1) return rel;
+    free(rel);
+    if (n) app_status(a, DIAG_ERROR, "debug: cargo made %d programs; say which in a .hxproj beside Cargo.toml (build = cargo, main = NAME)", n);
+    else app_status(a, DIAG_ERROR, "debug: cargo made no program in dist/%s", a->w->config);
+    return NULL;
+}
+
+/* Rust's own lldb formatters, from the toolchain: a String, Vec or Option shows what's in it */
+static void rust_formatters(strv *init) {
+    char *root = rust_sysroot();
+    if (!root) return;
+    char *py = xprintf("%s/lib/rustlib/etc/lldb_lookup.py", root), *cmds = xprintf("%s/lib/rustlib/etc/lldb_commands", root);
+    /* lldb before 19 lacks two calls the formatters make: for enums, and for a String's text */
+    sv_push(init, "script if not hasattr(lldb.SBValue, 'GetSyntheticValue'): "
+                  "lldb.SBValue.GetSyntheticValue = lambda self: (lambda v: (v.SetPreferSyntheticValue(True), v)[1])(self.GetNonSyntheticValue())");
+    sv_push(init, "script if not hasattr(lldb.SBValue, 'GetValueAsAddress'): "
+                  "lldb.SBValue.GetValueAsAddress = lambda self: self.GetValueAsUnsigned()");
+    if (!access(py, R_OK)) sv_push_own(init, xprintf("command script import \"%s\"", py));
+    if (!access(cmds, R_OK)) sv_push_own(init, xprintf("command source -s 0 \"%s\"", cmds));
+    char *hash = rust_commit(), *src = xprintf("%s/lib/rustlib/src/rust", root);
+    if (hash && is_dir(src))                          /* std's frames open its source (rustup component add rust-src) */
+        sv_push_own(init, xprintf("settings append target.source-map /rustc/%s \"%s\"", hash, src));
+    free(hash); free(src);
+    free(py); free(cmds); free(root);
+}
+
 void debug_built(app *a, int ok) {
     if (!a->w->debug_after_build) return;
     a->w->debug_after_build = 0;
     if (!ok) return;
     char *adapter = dbg_find_adapter();
     if (!adapter) { app_status(a, DIAG_ERROR, "debug: no lldb-dap found (install lldb, or set HXIDE_LLDB_DAP)"); return; }
-    char *program = xprintf("%s/dist/%s/%s", a->w->proj.root, a->w->config, a->w->proj.name);
+    char *rel = program_of(a);
+    if (!rel) { free(adapter); return; }
+    char *program = xprintf("%s/%s", a->w->proj.root, rel);
+    strv init = { 0 };
+    if (a->w->proj.cargo) rust_formatters(&init);
     buf line = { 0 };
-    buf_addf(&line, "$ debug dist/%s/%s", a->w->config, a->w->proj.name);
+    buf_addf(&line, "$ debug %s", rel);
+    free(rel);
     for (int i = 0; i < a->w->proj.args.n; i++) buf_addf(&line, " %s", a->w->proj.args.v[i]);
     out_add(a, line.s);
     buf_free(&line);
     a->w->prog_out.n = 0;
     char err[512];
-    if (dbg_start(&a->w->dbg, adapter, program, &a->w->proj.args, a->w->proj.root, "build/lldb-dap.log", dbg_wake, a->w, err, sizeof err))
+    if (dbg_start(&a->w->dbg, adapter, program, &a->w->proj.args, &init, a->w->proj.root, "build/lldb-dap.log", dbg_wake, a->w, err, sizeof err))
         app_status(a, DIAG_ERROR, "debug: %s", err);
+    sv_free(&init);
     free(adapter);
     free(program);
     chrome_refresh(a);

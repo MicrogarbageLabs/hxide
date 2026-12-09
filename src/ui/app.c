@@ -196,6 +196,7 @@ void app_open(app *a, const char *rel, int line) {
 }
 
 void app_toggle_exclude(app *a, const char *rel) {
+    if (a->w->proj.cargo) { app_status(a, DIAG_NOTE, "cargo decides what's built: see Cargo.toml"); return; }
     int now = proj_classify(&a->w->proj, rel);
     char err[512] = "";
     if (proj_set_excluded(&a->w->proj, rel, now != FILE_EXCLUDED, err, sizeof err)) {
@@ -280,7 +281,12 @@ static void drain_in(app *a) {
         warnings += warn;
     }
     const char *what = a->w->running;
-    if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, a->w->config, warnings ? " (with warnings)" : "");
+    int tp = -1, tf = 0, tc = 0, ts = 0;                /* a test run's own count says it best */
+    for (int i = a->w->nout - 1; i >= 0 && tp < 0; i--)
+        if (sscanf(a->w->out[i].text, "%d passed, %d failed, %d crashed, %d skipped", &tp, &tf, &tc, &ts) != 4) tp = -1;
+    if (tp >= 0 && status > 0 && status < 128 && (tf || tc))
+        app_status(a, DIAG_ERROR, "%s %s: %d failed%s, %d passed", what, a->w->config, tf + tc, tc ? " or crashed" : "", tp);
+    else if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, a->w->config, warnings ? " (with warnings)" : "");
     else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, a->w->config);
     else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, a->w->config, errors, errors == 1 ? "" : "s");
     out_add(a, "");

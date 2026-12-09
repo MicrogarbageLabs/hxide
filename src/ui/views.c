@@ -86,7 +86,7 @@ static void tree_draw(hxu_surface *s, hxu_canvas *c) {
             continue;
         }
         hxu_color col = C_DIM;
-        if (n->kind != FILE_OTHER) {                                          /* the include box */
+        if (n->kind != FILE_OTHER && !a->w->proj.cargo) {                    /* the include box (cargo decides for itself) */
             hxu_rect box = { x, y + (a->row_h - TICK) / 2, TICK, TICK };
             if (n->kind == FILE_EXCLUDED) hxu_stroke(c, box, HXU_DP(3), HXU_DP(1.5), C_FAINT);
             else {
@@ -152,7 +152,7 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
             app_status(a, DIAG_NOTE, "%s is a source = line in the project file: take the line out to leave it out", n->rel);
             return 1;
         }
-        if (n->kind != FILE_OTHER && p->x >= x - HXU_DP(4) && p->x < x + TICK + HXU_DP(4)) {
+        if (n->kind != FILE_OTHER && !a->w->proj.cargo && p->x >= x - HXU_DP(4) && p->x < x + TICK + HXU_DP(4)) {
             char *rel = xstrdup(n->rel);                 /* the tree is rebuilt under it */
             app_toggle_exclude(a, rel);
             free(rel);

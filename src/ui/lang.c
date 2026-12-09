@@ -1,6 +1,7 @@
-/* lang.c -- clangd in the editor: keeping it in step with what's typed, completion as
- * you type, go to definition, and its diagnostics. The server is optional: without
- * it (or with HXIDE_CLANGD=none) the editor works as before. */
+/* lang.c -- the language server in the editor (clangd, or rust-analyzer for a cargo
+ * project): keeping it in step with what's typed, completion as you type, go to
+ * definition, and its diagnostics. The server is optional: without it (or with
+ * HXIDE_CLANGD=none, HXIDE_RUST_ANALYZER=none) the editor works as before. */
 #define _XOPEN_SOURCE 700
 #include "hilite.h"
 #include "ui.h"
@@ -26,7 +27,38 @@ static void wake(void *ctx) {                     /* the reader thread: one drai
     if (!__atomic_exchange_n(&w->lsp_posted, 1, __ATOMIC_ACQ_REL)) hxu_post(w->a->ui, drain, w);
 }
 
+/* the server's name, for what the status line says */
+static const char *server(app *a) { return a->w->proj.cargo ? "rust-analyzer" : "clangd"; }
+
+/* rust-analyzer's own cargo check goes under build/ too, apart from the build's, so neither waits on the other */
+static char *ra_options(app *a) {
+    buf b = { 0 };
+    char *dir = xprintf("%s/build/rust-analyzer", a->w->proj.root);
+    buf_adds(&b, "{\"cargo\":{\"targetDir\":");
+    json_put_str(&b, dir);
+    buf_adds(&b, "},\"checkOnSave\":true}");
+    free(dir);
+    return b.s;
+}
+
+static void rust_start(app *a) {
+    const char *env = getenv("HXIDE_RUST_ANALYZER");
+    strv argv = { 0 };
+    if (env && !strcmp(env, "none")) return;
+    if (env && *env) split_words(env, &argv);
+    else if (find_in_path("rust-analyzer")) sv_push(&argv, "rust-analyzer");
+    else { app_status(a, DIAG_NONE, "no rust-analyzer: completion is off (rustup component add rust-analyzer)"); return; }
+    sv_push_own(&argv, NULL);
+    mkdirs("build");
+    char *opts = ra_options(a);
+    a->w->lsp = lsp_start(argv.v, a->w->proj.root, "build/rust-analyzer.log", opts, wake, a->w);
+    free(opts);
+    argv.n--;
+    sv_free(&argv);
+}
+
 void lang_start(app *a) {
+    if (a->w->proj.cargo) { rust_start(a); return; }
     const char *env = getenv("HXIDE_CLANGD");
     strv argv = { 0 };
     if (env && !strcmp(env, "none")) return;
@@ -41,7 +73,7 @@ void lang_start(app *a) {
     }
     sv_push_own(&argv, NULL);
     mkdirs("build");
-    a->w->lsp = lsp_start(argv.v, a->w->proj.root, "build/clangd.log", wake, a->w);
+    a->w->lsp = lsp_start(argv.v, a->w->proj.root, "build/clangd.log", NULL, wake, a->w);
     argv.n--;
     sv_free(&argv);
 }
@@ -67,14 +99,15 @@ static void text_doc(buf *b, app *a, const doc *d) {
 }
 
 void lang_opened(app *a, doc *d) {
-    if (!a->w->lsp || d->lang != LANG_C || !d->ok || d->lsp_open) return;
+    if (!a->w->lsp || d->lang != (a->w->proj.cargo ? LANG_RUST : LANG_C) || !d->ok || d->lsp_open) return;
     size_t n;
     char *t = ed_text(&d->ed, &n);
     buf b = { 0 };
     buf_add(&b, "{", 1);
     text_doc(&b, a, d);
     int cxx = !ends_with(d->rel, ".c");
-    buf_addf(&b, ",\"languageId\":\"%s\",\"version\":%llu,\"text\":", cxx ? "cpp" : "c", (unsigned long long)d->ed.version);
+    const char *id = d->lang == LANG_RUST ? "rust" : cxx ? "cpp" : "c";
+    buf_addf(&b, ",\"languageId\":\"%s\",\"version\":%llu,\"text\":", id, (unsigned long long)d->ed.version);
     json_put_strn(&b, t, n);
     buf_adds(&b, "}}");
     lsp_notify(a->w->lsp, "textDocument/didOpen", b.s);
@@ -475,7 +508,7 @@ static int pop_on(hxu_surface *s, hxu_event *e) {
 
 void lang_goto_def(app *a) {
     doc *d = a->w->cur;
-    if (!a->w->lsp || !d || !d->lsp_open) { app_status(a, DIAG_WARNING, "go to definition needs clangd"); return; }
+    if (!a->w->lsp || !d || !d->lsp_open) { app_status(a, DIAG_WARNING, "go to definition needs %s", server(a)); return; }
     sync_doc(a, d);
     buf b = { 0 };
     buf_add(&b, "{", 1);
@@ -535,7 +568,18 @@ static void drain_in(app *a) {
     while ((m = lsp_take(a->w->lsp))) {
         const char *method = json_str(json_get(m, "method"), NULL);
         const json *id = json_get(m, "id");
-        if (method && id) lsp_reply(a->w->lsp, id, NULL);              /* the server asks (progress tokens and such) */
+        if (method && id && !strcmp(method, "workspace/configuration") && a->w->proj.cargo) {
+            buf r = { 0 };                                              /* rust-analyzer asks for its settings */
+            char *opts = ra_options(a);
+            buf_adds(&r, "[");
+            int n = json_len(json_path(m, "params.items"));
+            for (int i = 0; i < n; i++) { if (i) buf_adds(&r, ","); buf_adds(&r, opts); }
+            buf_adds(&r, "]");
+            lsp_reply(a->w->lsp, id, r.s);
+            free(opts);
+            buf_free(&r);
+        }
+        else if (method && id) lsp_reply(a->w->lsp, id, NULL);         /* the server asks (progress tokens and such) */
         else if (method && !strcmp(method, "textDocument/publishDiagnostics")) got_diags(a, json_get(m, "params"));
         else if (!method && id) {
             int n = (int)json_num(id, -1);
@@ -543,13 +587,13 @@ static void drain_in(app *a) {
             else if (n == a->w->def_id && a->w->def_id) { a->w->def_id = 0; got_definition(a, json_get(m, "result")); }
             if (json_num(id, -1) == 1 && lsp_ready(a->w->lsp)) {        /* just initialized: the files already open */
                 for (int i = 0; i < a->w->ndocs; i++) lang_opened(a, a->w->docs[i]);
-                app_status(a, DIAG_NONE, "clangd is ready");
+                app_status(a, DIAG_NONE, "%s is ready", server(a));
             }
         }
         json_free(m);
     }
     if (!lsp_alive(a->w->lsp)) {
-        app_status(a, DIAG_WARNING, "clangd stopped (see build/clangd.log); completion is off");
+        app_status(a, DIAG_WARNING, "%s stopped (see build/%s.log); completion is off", server(a), server(a));
         lsp_stop(a->w->lsp);
         a->w->lsp = NULL;
         for (int i = 0; i < a->w->ndocs; i++) { a->w->docs[i]->lsp_open = 0; clear_diags(a->w->docs[i]); }

@@ -2,6 +2,7 @@
  * The graphical IDE drives the same code; everything it does can run in CI. */
 #define _XOPEN_SOURCE 700
 #include "build.h"
+#include "cargo.h"
 #include "proj.h"
 #include "test.h"
 #include "ui/ui.h"
@@ -24,7 +25,8 @@ static const char *USAGE =
     "  files                                 list the sources: src, test or excluded\n"
     "  init [NAME]                           write NAME.hxproj here\n"
     "\n"
-    "PROJECT is a .hxproj file or a directory; by default the one here or above.\n"
+    "PROJECT is a .hxproj file, a Cargo.toml or a directory; by default the one here or above.\n"
+    "A Rust project (a Cargo.toml) is built with cargo, its output in build/cargo/ and dist/.\n"
     "HXIDE_CC, HXIDE_CXX and HXIDE_AR override the compilers (default clang, clang++, ar).\n";
 
 static int usage(void) { fputs(USAGE, stderr); return 2; }
@@ -59,7 +61,42 @@ static int cmd_init(int argc, char **argv) {
     return rc ? 1 : 0;
 }
 
+/* a Rust project: cargo does the work */
+static int cargo_cmd(const project *p, const char *cmd, const build_opts *o, int config_given,
+                     const char *filter, const char *junit) {
+    if (!strcmp(cmd, "files")) {
+        strv s = { 0 }, t = { 0 };
+        proj_scan(p, &s, &t, NULL);
+        for (int k = 0; k < s.n; k++) printf("src      %s\n", s.v[k]);
+        for (int k = 0; k < t.n; k++) printf("test     %s\n", t.v[k]);
+        sv_free(&s); sv_free(&t);
+        return 0;
+    }
+    if (!strcmp(cmd, "clean") || !strcmp(cmd, "rebuild")) {
+        int rc = cargo_clean(p, config_given || !strcmp(cmd, "rebuild") ? o->config : NULL);
+        if (rc) { fprintf(stderr, "hxide: couldn't remove everything\n"); return 1; }
+        if (!strcmp(cmd, "clean")) return 0;
+    }
+    if (strcmp(cmd, "build") && strcmp(cmd, "test") && strcmp(cmd, "rebuild")) {
+        fprintf(stderr, "hxide: unknown command '%s'\n", cmd);
+        return 2;
+    }
+    build_opts bo = *o;
+    bo.tests = !strcmp(cmd, "test");
+    build_result r;
+    test_report t;
+    int rc = cargo_run(p, &bo, filter, &r, &t);
+    if (rc < 0) fprintf(stderr, "hxide: build failed\n");
+    else if (!bo.tests) printf("%s: %d compiled, %d up to date%s%s\n", bo.config, r.compiled, r.up_to_date,
+                               r.output ? " -> " : "", r.output ? r.output : "");
+    else if (junit && write_junit(junit, p->name, &t)) { fprintf(stderr, "hxide: can't write %s\n", junit); rc = 1; }
+    build_result_free(&r);
+    test_report_free(&t);
+    return rc ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
+    rust_path_setup();
     const char *proj_path = ".";
     int i = 1;
     if (i + 1 < argc && !strcmp(argv[i], "-p")) { proj_path = argv[i + 1]; i += 2; }
@@ -96,6 +133,12 @@ int main(int argc, char **argv) {
     if (chdir(p.root)) { perror(p.root); return 2; }
 
     int rc = 0;
+    if (p.cargo) {
+        rc = cargo_cmd(&p, cmd, &o, config_given, filter, junit_abs ? junit_abs : junit);
+        free(junit_abs);
+        proj_free(&p);
+        return rc;
+    }
     if (!strcmp(cmd, "files")) {
         strv s = { 0 }, t = { 0 }, x = { 0 };
         proj_scan(&p, &s, &t, &x);

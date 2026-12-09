@@ -111,6 +111,40 @@ check '[ ! -d dist/release ] && [ ! -d build/obj/release ] && [ -d dist/debug ]'
 "$HX" clean >/dev/null
 check '[ ! -d build ] && [ ! -d dist ]' "clean removes build/ and dist/"
 
+# ---- a Rust project, built by cargo (when it's installed) --------------------------------
+. "$HOME/.cargo/env" 2>/dev/null
+C_DIR=$PWD
+if command -v cargo >/dev/null; then
+    P=$T/rusty; mkdir -p $P/src $P/tests $P/inner && cd $P
+    printf '[package]\nname = "rusty"\nversion = "0.1.0"\nedition = "2021"\n' > Cargo.toml
+    printf 'pub fn double(x: i32) -> i32 { x * 2 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn doubles() { assert_eq!(super::double(2), 4); }\n    #[test]\n    fn wrong() { assert_eq!(super::double(2), 5); }\n}\n' > src/lib.rs
+    printf 'fn main() { println!("{}", rusty::double(21)); }\n' > src/main.rs
+    printf '#[test]\nfn outside() { assert!(rusty::double(1) == 2); }\n' > tests/it.rs
+    out=$(cd inner && "$HX" build 2>&1); check '[ $? -eq 0 ] && [ "$(dist/debug/rusty)" = "42" ]' "a Cargo.toml is a project; the program goes to dist/debug: $out"
+    check '[ -d build/cargo/debug ] && [ ! -d target ]' "cargo works in build/cargo, not target/"
+    out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "0 compiled, 2 up to date"' "nothing changed, nothing built: $out"
+    out=$("$HX" files); check 'echo "$out" | grep -q "^src      src/lib.rs" && echo "$out" | grep -q "^test     tests/it.rs"' "files: $out"
+    out=$("$HX" test --junit rs.xml 2>&1); rc=$?
+    check '[ $rc -eq 1 ]' "a failing Rust test exits 1 (got $rc): $out"
+    check 'echo "$out" | grep -q "^src/lib.rs:8: test tests::wrong failed: assertion .left == right. failed; left: 4; right: 5"' "the failure says where it panicked: $out"
+    check 'echo "$out" | grep -q "2 passed, 1 failed, 0 crashed, 0 skipped"' "counts: $out"
+    check 'grep -q "tests=\"3\" failures=\"1\"" rs.xml && grep -q "name=\"outside\" classname=\"tests/it.rs\"" rs.xml' "JUnit from cargo test: $(head -3 rs.xml 2>/dev/null)"
+    out=$("$HX" test --filter doubles 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "1 passed, 0 failed"' "a filter goes to the tests: $out"
+    printf 'fn main() { println!("{}", rusty::double(21)) }\nfn x() -> i32 { "no" }\n' > src/main.rs
+    out=$("$HX" build 2>&1); rc=$?
+    check '[ $rc -ne 0 ] && echo "$out" | grep -q "^src/main.rs:2:17: error\[E0308\]"' "a Rust error fails the build and says where: $out"
+    printf 'fn main() { println!("{}", rusty::double(21)); }\n' > src/main.rs
+    out=$("$HX" build release 2>&1); check '[ "$(dist/release/rusty)" = "42" ] && [ -d build/cargo/release ]' "release: $out"
+    "$HX" clean release >/dev/null 2>&1
+    check '[ ! -d dist/release ] && [ ! -d build/cargo/release ] && [ -x dist/debug/rusty ]' "clean release keeps debug"
+    out=$("$HX" rebuild 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "2 compiled, 0 up to date"' "rebuild builds it all again: $out"
+    "$HX" clean >/dev/null 2>&1
+    check '[ ! -d build ] && [ ! -d dist ]' "clean removes build/ and dist/"
+else
+    echo "run.sh: no cargo, so the Rust checks are skipped"
+fi
+cd "$C_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 
