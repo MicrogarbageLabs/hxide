@@ -522,7 +522,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
     if (a->shot) {                                       /* run until idle, then a picture */
         int idle = 0;
         while (hxu_step(a->ui, 0) && idle < 5) {
-            idle = a->running || hxu_replaying(a->ui) ? 0 : idle + 1;
+            int busy_lsp = a->lsp && lsp_alive(a->lsp) && (!lsp_ready(a->lsp) || a->comp_waiting || a->def_id || a->sync_due);
+            idle = a->running || hxu_replaying(a->ui) || busy_lsp ? 0 : idle + 1;
             hxu_wake_at(a->ui, hxu_time_us(a->ui) + 20000);
             hxu_step(a->ui, 1);
         }

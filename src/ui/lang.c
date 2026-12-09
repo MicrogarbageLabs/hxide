@@ -314,6 +314,7 @@ static void request_completion(app *a, const char *trigger) {
     if (trigger) { buf_adds(&b, ",\"triggerCharacter\":"); json_put_str(&b, trigger); }
     buf_adds(&b, "}}");
     a->comp_id = lsp_request(a->lsp, "textDocument/completion", b.s);
+    a->comp_waiting = 1;
     buf_free(&b);
 }
 
@@ -514,7 +515,7 @@ static void drain(hxu *ui, void *arg) {
         else if (method && !strcmp(method, "textDocument/publishDiagnostics")) got_diags(a, json_get(m, "params"));
         else if (!method && id) {
             int n = (int)json_num(id, -1);
-            if (n == a->comp_id && a->comp_id) got_items(a, json_get(m, "result"));
+            if (n == a->comp_id && a->comp_id) { a->comp_waiting = 0; got_items(a, json_get(m, "result")); }
             else if (n == a->def_id && a->def_id) { a->def_id = 0; got_definition(a, json_get(m, "result")); }
             if (json_num(id, -1) == 1 && lsp_ready(a->lsp)) {        /* just initialized: the files already open */
                 for (int i = 0; i < a->ndocs; i++) lang_opened(a, a->docs[i]);

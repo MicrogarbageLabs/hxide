@@ -106,7 +106,7 @@ typedef struct app {
     hxu_surface *comp_pop;
     citem      *items;
     int         nitems, *shown, nshown, csel, ctop;
-    int         comp_open, comp_id, comp_incomplete;
+    int         comp_open, comp_id, comp_incomplete, comp_waiting;
     epos        comp_start;                    /* where the word being completed starts */
     doc        *comp_doc;
     int         def_id;
