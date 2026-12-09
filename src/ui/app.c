@@ -75,8 +75,11 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_unit left = hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, a->status_text, -1,
                                   a->status_kind == DIAG_NONE ? C_DIM : diag_color(a->status_kind));
     const char *pf = strrchr(a->proj.file, '/');
-    char right[600];
-    snprintf(right, sizeof right, "%s   %s", a->doc_rel ? a->doc_rel : "", pf ? pf + 1 : a->proj.file);
+    char right[700], where[64] = "";
+    if (a->cur && a->cur->ok)
+        snprintf(where, sizeof where, "Ln %d, Col %d%s   ", a->cur->ed.cur.line + 1,
+                 ed_vis_col(&a->cur->ed, a->cur->ed.cur.line, a->cur->ed.cur.col) + 1, ed_modified(&a->cur->ed) ? "   unsaved" : "");
+    snprintf(right, sizeof right, "%s%s   %s", where, a->doc_rel ? a->doc_rel : "", pf ? pf + 1 : a->proj.file);
     hxu_unit w = text_width(a->sans, HXU_DP(12), right);
     if (HXU_DP(10) + left + HXU_DP(24) + w < b.w)       /* only where it fits */
         hxu_draw_text(c, a->sans, HXU_DP(12), b.w - w - HXU_DP(10), base, right, -1, C_FAINT);
@@ -211,27 +214,27 @@ void app_relayout(app *a) {
 /* ---- files ---------------------------------------------------------------------------------- */
 
 void app_open(app *a, const char *rel, int line) {
-    if (!a->doc_rel || strcmp(a->doc_rel, rel)) {
-        textdoc_free(&a->doc);
-        free(a->doc_rel);
-        a->doc_rel = xstrdup(rel);
-        char *path = rel[0] == '/' ? xstrdup(rel) : xprintf("%s/%s", a->proj.root, rel);
-        a->doc_ok = textdoc_load(&a->doc, path) == 0 && !a->doc.binary;
-        free(path);
-        a->code_y = a->code_x = 0;
-        char *title = xprintf("%s - %s - hxide", rel, a->proj.name);
-        hxu_window_title(a->ui, title);
-        free(title);
-    }
+    /* a path the compiler gave in full, inside the project: the project's name for it */
+    size_t rn = strlen(a->proj.root);
+    if (rel[0] == '/' && !strncmp(rel, a->proj.root, rn) && rel[rn] == '/') rel += rn + 1;
+    doc *d = doc_open(a, rel);
+    a->cur = d;
+    a->doc_rel = d->rel;
     free(a->selected);
     a->selected = xstrdup(rel);
     ftree_reveal(a->tree, rel);
     tree_refresh(a);
-    a->mark_line = line;
-    if (line > 0) code_scroll_to_line(a, line);
+    d->mark_line = line;
+    if (line > 0 && d->ok) {
+        ed_set_cursor(&d->ed, (epos){ line - 1, 0 }, 0);
+        ed_move(&d->ed, M_HOME, 0);                     /* at the line's first word */
+        code_scroll_to_line(a, line);
+    }
     hxu_focus(a->code_body);
-    hxu_invalidate(a->code_body);
-    hxu_invalidate(a->status);
+    code_changed(a);
+    char *title = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", rel, a->proj.name);
+    hxu_window_title(a->ui, title);
+    free(title);
 }
 
 void app_toggle_exclude(app *a, const char *rel) {
@@ -328,6 +331,7 @@ static void drain(hxu *ui, void *arg) {
 
 void app_run(app *a, const char *cmd) {
     if (a->running) { app_status(a, DIAG_WARNING, "%s is still running (Esc stops it)", a->running); return; }
+    if (strcmp(cmd, "clean") && docs_save_all(a) < 0) return;   /* what's built is what's on screen */
     int fd[2];
     if (pipe(fd)) { app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
     fflush(stdout); fflush(stderr);
@@ -367,16 +371,47 @@ void app_stop(app *a) {
 
 /* ---- keys ------------------------------------------------------------------------------------ */
 
+/* quitting with unsaved files: the first try says so, the second quits */
+static int may_quit(app *a) {
+    int n = docs_modified(a);
+    if (!n || a->close_warned) return 1;
+    a->close_warned = 1;
+    app_status(a, DIAG_WARNING, "%d file%s not saved: Ctrl+Shift+S saves all; close again to quit without saving", n, n == 1 ? "" : "s");
+    return 0;
+}
+
 static int root_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
-    if (e->type == HXU_EV_CLOSE) { app_stop(a); return 0; }   /* unhandled: quit */
+    if (e->type == HXU_EV_WAKE) { caret_wake(a, *(uint64_t *)e->data); return 1; }
+    if (e->type == HXU_EV_CLOSE) { if (!may_quit(a)) return 1; app_stop(a); return 0; }   /* unhandled: quit */
     if (e->type != HXU_EV_KEY_DOWN || e->phase == HXU_PHASE_CAPTURE) return 0;
     hxu_key *k = e->data;
-    int ctrl = (k->mods & HXU_MOD_CTRL) != 0;
+    int ctrl = (k->mods & HXU_MOD_CTRL) != 0, shift = (k->mods & HXU_MOD_SHIFT) != 0;
     if (ctrl && k->key == 'b') { app_run(a, "build"); return 1; }
     if (ctrl && k->key == 't') { app_run(a, "test"); return 1; }
     if (ctrl && k->key == 'r') { toggle_config(a); return 1; }
-    if (ctrl && k->key == 'q') { app_stop(a); hxu_quit(a->ui, 0); return 1; }
+    if (ctrl && k->key == 'q') { if (may_quit(a)) { app_stop(a); hxu_quit(a->ui, 0); } return 1; }
+    if (ctrl && shift && k->key == 'f') { project_search(a); return 1; }
+    if (ctrl && k->key == 'f') { find_show(a, 0); return 1; }
+    if (ctrl && k->key == 'h') { find_show(a, 1); return 1; }
+    if (ctrl && shift && k->key == 's') {
+        int n = docs_save_all(a);
+        if (n >= 0) app_status(a, DIAG_OK, "saved %d file%s", n, n == 1 ? "" : "s");
+        a->close_warned = 0;
+        code_changed(a);
+        return 1;
+    }
+    if (k->key == HXU_KEY_F1 + 2) {                     /* F3, Shift+F3: the next and previous match */
+        if (!a->find_open) find_show(a, 0);
+        else {
+            char *needle = ed_text(&a->find.ed, NULL);
+            if (*needle && a->cur && a->cur->ok) { ed_find(&a->cur->ed, needle, a->find_flags | (shift ? FIND_BACK : 0)); code_changed(a); }
+            free(needle);
+            hxu_invalidate(a->find_bar);
+        }
+        return 1;
+    }
+    if (k->key == HXU_KEY_ESCAPE && a->find_open && !a->running) { find_hide(a); return 1; }
     if (k->key == HXU_KEY_ESCAPE && a->running) { app_stop(a); return 1; }
     if (k->key == HXU_KEY_F1 + 3 || (k->key == HXU_KEY_F1 + 7 && !ctrl)) {   /* F4 / F8: the next error */
         for (int i = 0; i < a->nout; i++) {
@@ -459,7 +494,10 @@ int ui_main(const char *project_path, int argc, char **argv) {
     code_build(a, a->code_pane);
     out_build(a, a->out_pane);
     app_relayout(a);
-    app_status(a, DIAG_NONE, "%s: %d files", a->proj.name, a->nrows);
+    strv srcs = { 0 }, tests = { 0 };
+    proj_scan(&a->proj, &srcs, &tests, NULL);
+    app_status(a, DIAG_NONE, "%s: %d sources, %d tests", a->proj.name, srcs.n + a->proj.extern_src.n, tests.n);
+    sv_free(&srcs); sv_free(&tests);
     for (int i = 0; i < 2; i++) hxu_step(a->ui, 0);      /* laid out before scrolling to anything */
     if (open_rel) {
         char *r = xstrdup(open_rel), *colon = strrchr(r, ':');
@@ -494,8 +532,9 @@ int ui_main(const char *project_path, int argc, char **argv) {
     free(a->out);
     free(a->rows);
     ftree_free(a->tree);
-    textdoc_free(&a->doc);
-    free(a->doc_rel); free(a->selected); free(a->running);
+    docs_free(a);
+    ed_free(&a->find.ed); ed_free(&a->repl.ed);
+    free(a->selected); free(a->running);
     buf_free(&a->pending); buf_free(&a->partial);
     if (a->sans != a->mono) hxu_font_free(a->sans);
     hxu_font_free(a->mono);

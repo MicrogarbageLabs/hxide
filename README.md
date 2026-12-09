@@ -11,7 +11,7 @@ The plan:
 
 ## Status
 
-**Milestones 1 and 2 work.** The build and test command line works, and so does the window: a file tree with include boxes, a read-only code view, and build and test output with clickable errors. Editing and the debugger come next (see the roadmap below).
+**Milestones 1 and 2 work, and most of 3.** The build and test command line works. So does the window: a file tree with include boxes, an editor with C/C++ colours, find and replace, project-wide search, and build and test output with clickable errors. clangd completion and the debugger come next (see the roadmap below).
 
 ## The window
 
@@ -20,9 +20,29 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
 ```
 
 - **File tree:** each source file has a box. Unticking it excludes the file and writes the smallest change to the project file: it removes a line that said the opposite, or adds `exclude = path` (or `exclude = !path` inside an excluded folder). Excluded files are struck through, and test files are pink and tagged `test`. Clicking a file opens it.
-- **Code view:** read-only for now. It draws only the lines on screen, so big files cost nothing. Arrows, Page Up/Down, Ctrl+Home/End and the wheel scroll it, and Shift+wheel scrolls sideways.
+- **Editor:** draws only the lines on screen, coloured by a small C/C++ lexer that re-reads only from the first changed line. Click, drag, double-click a word, triple-click or click the gutter for a line, Shift to extend.
+  - **Editing:** Enter keeps the indent and opens `{}` onto three lines. Tab and Shift+Tab indent selected lines, using the file's own indent (tabs or 2, 4 or 8 spaces, guessed from the file). Backspace steps back through soft tabs.
+  - **Undo:** goes a word at a time, and undoing back to the saved text counts as unmodified.
+  - **Open files:** kept in memory while you switch, marked with a dot in the tree, a `*` in the title and "unsaved" in the status bar. A file changed on disk is reloaded if you haven't edited it.
+  - **Saving:** Ctrl+S saves (CRLF files stay CRLF, and permissions are kept), and Build and Test save first.
+  - **Quitting with unsaved files** warns once, and the second close quits.
 - **Output:** builds and tests run in the background as `hxide build`/`hxide test`, the same commands CI uses. Errors are red, warnings yellow, notes grey, and passes green. Clicking a line with a location opens the file there, and F4 or F8 goes to the next error. Warnings from files that didn't need recompiling are shown again, so they stay visible until they're fixed.
-- **Keys:** Ctrl+B builds, Ctrl+T tests, Ctrl+R switches debug and release, Esc stops a run, and Ctrl+Q quits.
+- **Find and replace:** Ctrl+F finds in the file as you type, starting from the selection, with every match boxed and "2 of 5" counted. Enter and Shift+Enter (or F3 and Shift+F3) go to the next and previous, and Alt+C and Alt+W match case and whole words. Ctrl+H adds a replace field: Enter replaces one, and Ctrl+Enter replaces all as one undo step.
+- **Project search:** Ctrl+Shift+F searches every file in the project, using what's being edited for open files. It searches for the find field's text, or the word at the caret. Results go to the output pane and are clickable.
+- **Keys:**
+
+  | | |
+  |---|---|
+  | Ctrl+B, Ctrl+T, Ctrl+R | build, test, switch debug and release |
+  | Esc | stop a run, or close the find bar |
+  | Ctrl+S, Ctrl+Shift+S | save, save all |
+  | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | undo, redo |
+  | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the whole line when nothing is selected) |
+  | Ctrl+A, Ctrl+/ | select all, comment or uncomment lines |
+  | Ctrl+Left and Right, Ctrl+Backspace and Delete | by words |
+  | Ctrl+Up and Down | scroll without moving the caret |
+  | F4 or F8 | the next error |
+  | Ctrl+Q | quit |
 - **Splitters** drag, and the cursor shows which way.
 - **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. That's how the window gets checked.
 
@@ -128,6 +148,8 @@ TEST(adds) {
 | | What |
 |---|---|
 | `tests/proj_test.c` (7 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers |
+| `tests/edit_test.c` (11 tests) | the text model: undo a word at a time and back to unmodified, typing over a selection, Enter's indent and braces, soft-tab backspace, block indent and outdent, comments, word and line moves through UTF-8 and tabs, word and line selection, find wrapping both ways with case and whole word, replace and replace all as one step, paste and CRLF round trips, permissions kept |
+| `tests/hilite_test.c` (4 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines |
 | `tests/model_test.c` (4 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
 | `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
 
@@ -135,7 +157,7 @@ TEST(adds) {
 
 1. ~~**Build and test from the command line.**~~
 2. ~~**The window:** a file tree that marks files included or excluded, build output with clickable errors, and a read-only code view.~~
-3. **Editing:** a piece table, tree-sitter highlighting, project-wide search and replace, clangd for completion (`compile_commands.json` is already written).
+3. **Editing.** ~~Editing, undo, find and replace, project search, C/C++ colours.~~ Still to come: clangd for completion and go-to-definition (`compile_commands.json` is already written), replacing across the project, and tree-sitter in place of the lexer.
 4. **Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.
 5. **Rust:** `cargo` builds, and the same debugger.
 6. **Microcontrollers:** RP2040 over SWD through `probe-rs`'s DAP server, then more targets.

@@ -33,7 +33,7 @@ int    ftree_rows(fnode *root, fnode ***rows);      /* count; *rows is malloc'd 
 int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_t nerr);
 
 /* ---- diagnostics --------------------------------------------------------------------- */
-enum { DIAG_NONE, DIAG_ERROR, DIAG_WARNING, DIAG_NOTE, DIAG_FAIL, DIAG_OK };
+enum { DIAG_NONE, DIAG_ERROR, DIAG_WARNING, DIAG_NOTE, DIAG_FAIL, DIAG_OK, DIAG_MATCH };   /* MATCH: a search result */
 typedef struct { int kind, line, col; char file[512]; } diag;
 /* What a line of build or test output says: a place in a source file and how bad,
    or DIAG_OK for a success line, or DIAG_NONE. */

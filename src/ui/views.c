@@ -18,6 +18,7 @@ hxu_color diag_color(int kind) {
     case DIAG_WARNING: return C_WARN;
     case DIAG_NOTE: return C_DIM;
     case DIAG_OK: return C_OK;
+    case DIAG_MATCH: return C_TEXT;
     default: return C_TEXT;
     }
 }
@@ -99,8 +100,14 @@ static void tree_draw(hxu_surface *s, hxu_canvas *c) {
         hxu_unit w = hxu_draw_text(c, a->sans, a->fs, tx, base, n->name, -1, col);
         if (n->kind == FILE_EXCLUDED)                                         /* struck through */
             hxu_line(c, tx, base - a->ascent / 3, tx + w, base - a->ascent / 3, HXU_DP(1), HXU_CAP_BUTT, C_FAINT);
+        hxu_unit after = tx + w + HXU_DP(6);
+        doc *d = doc_find(a, n->rel);
+        if (d && ed_modified(&d->ed)) {                                     /* unsaved */
+            hxu_fill_ellipse(c, (hxu_rect){ after, y + a->row_h / 2 - HXU_DP(3), HXU_DP(6), HXU_DP(6) }, C_WARN);
+            after += HXU_DP(12);
+        }
         if (n->kind == FILE_TEST)
-            hxu_draw_text(c, a->sans, HXU_DP(10), tx + w + HXU_DP(6), base, "test", -1, C_TEST);
+            hxu_draw_text(c, a->sans, HXU_DP(10), after, base, "test", -1, C_TEST);
     }
     scrollbar(c, b, a->tree_scroll, a->nrows * a->row_h + PAD);
 }
@@ -151,94 +158,6 @@ void tree_build(app *a, hxu_surface *pane) {
     tree_refresh(a);
 }
 
-/* ---- the code view ------------------------------------------------------------------- */
-
-static hxu_unit gutter_w(app *a) {
-    int digits = 1;
-    for (int n = a->doc.nlines; n >= 10; n /= 10) digits++;
-    if (digits < 3) digits = 3;
-    return PAD + digits * a->char_w + PAD;
-}
-
-static void code_draw(hxu_surface *s, hxu_canvas *c) {
-    app *a = hxu_user(s);
-    hxu_rect b = hxu_bounds(s);
-    hxu_fill(c, b, 0, C_BG);
-    if (!a->doc_ok) {
-        const char *msg = a->doc_rel && a->doc.binary ? "(a binary file)" : a->doc_rel ? "(can't read this file)" : "Pick a file on the left.";
-        hxu_draw_text(c, a->sans, a->fs, PAD * 2, PAD * 2 + a->ascent, msg, -1, C_DIM);
-        return;
-    }
-    hxu_unit gw = gutter_w(a), top = PAD / 2;
-    int first = (a->code_y - top) / a->row_h;
-    if (first < 0) first = 0;
-    buf line = { 0 };
-    char num[16];
-    for (int i = first; i < a->doc.nlines; i++) {
-        hxu_unit y = top + i * a->row_h - a->code_y;
-        if (y > b.h) break;
-        hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4;
-        if (i + 1 == a->mark_line) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_MARK);
-        textdoc_line(&a->doc, i, 4, &line);
-        if (line.n) hxu_draw_text(c, a->mono, a->fs, gw + PAD - a->code_x, base, line.s, (int)line.n, C_TEXT);
-        hxu_fill(c, (hxu_rect){ 0, y, gw, a->row_h }, 0, i + 1 == a->mark_line ? C_MARK : C_BG);   /* over text scrolled under it */
-        int n = snprintf(num, sizeof num, "%d", i + 1);
-        hxu_draw_text(c, a->mono, a->fs, gw - PAD - n * a->char_w, base, num, n, i + 1 == a->mark_line ? C_TEXT : C_FAINT);
-    }
-    buf_free(&line);
-    hxu_fill(c, (hxu_rect){ gw - HXU_DP(1), 0, HXU_DP(1), b.h }, 0, C_LINE);
-    scrollbar(c, b, a->code_y, a->doc.nlines * a->row_h + a->row_h * 3);
-}
-
-static hxu_unit code_height(app *a) { return a->doc.nlines * a->row_h + a->row_h * 3; }
-
-void code_scroll_to_line(app *a, int line) {
-    hxu_unit view = hxu_bounds(a->code_body).h;
-    a->code_y = (line - 1) * a->row_h - view / 3;         /* a third of the way down */
-    a->code_x = 0;
-    clamp_scroll(&a->code_y, code_height(a), view);
-    hxu_invalidate(a->code_body);
-}
-
-static int code_on(hxu_surface *s, hxu_event *e) {
-    app *a = hxu_user(s);
-    if (e->phase != HXU_PHASE_TARGET) return 0;
-    hxu_unit view = hxu_bounds(s).h;
-    if (e->type == HXU_EV_WHEEL) {
-        hxu_pointer *p = e->data;
-        int32_t dx = p->wheel_x, dy = p->wheel_y;
-        if (p->mods & HXU_MOD_SHIFT) { dx = dy; dy = 0; }
-        scroll_by(&a->code_y, dy, 3 * a->row_h, code_height(a), view);
-        if (dx) { a->code_x += (hxu_unit)((int64_t)dx * 6 * a->char_w / 120); if (a->code_x < 0) a->code_x = 0; }
-        hxu_invalidate(s);
-        return 1;
-    }
-    if (e->type == HXU_EV_ENTER) { hxu_set_cursor(a->ui, HXU_CURSOR_TEXT); return 1; }
-    if (e->type == HXU_EV_LEAVE) { hxu_set_cursor(a->ui, HXU_CURSOR_ARROW); return 1; }
-    if (e->type == HXU_EV_KEY_DOWN) {
-        hxu_key *k = e->data;
-        hxu_unit page = view - a->row_h * 2;
-        hxu_unit step = k->key == HXU_KEY_UP ? -a->row_h : k->key == HXU_KEY_DOWN ? a->row_h
-                      : k->key == HXU_KEY_PAGE_UP ? -page : k->key == HXU_KEY_PAGE_DOWN ? page : 0;
-        if (k->key == HXU_KEY_HOME && (k->mods & HXU_MOD_CTRL)) a->code_y = 0, a->code_x = 0;
-        else if (k->key == HXU_KEY_END && (k->mods & HXU_MOD_CTRL)) a->code_y = code_height(a);
-        else if (k->key == HXU_KEY_LEFT || k->key == HXU_KEY_RIGHT) {
-            a->code_x += (k->key == HXU_KEY_LEFT ? -4 : 4) * a->char_w;
-            if (a->code_x < 0) a->code_x = 0;
-        } else if (!step) return 0;
-        a->code_y += step;
-        clamp_scroll(&a->code_y, code_height(a), view);
-        hxu_invalidate(s);
-        return 1;
-    }
-    if (e->type == HXU_EV_RESIZE) { clamp_scroll(&a->code_y, code_height(a), view); return 0; }
-    return 0;
-}
-
-void code_build(app *a, hxu_surface *pane) {
-    a->code_body = pane_body(pane, "code", code_draw, code_on, a, HXU_FOCUSABLE);
-}
-
 /* ---- the output pane ------------------------------------------------------------------ */
 
 #define OUT_MAX 50000
@@ -253,6 +172,22 @@ void out_clear(app *a) {
 }
 
 static hxu_unit out_height(app *a) { return a->nout * a->row_h + PAD; }
+
+static void out_scroll_end(app *a) {
+    if (!a->out_body) return;
+    hxu_unit view = hxu_bounds(a->out_body).h;
+    if (a->out_follow) a->out_scroll = out_height(a) - view;
+    clamp_scroll(&a->out_scroll, out_height(a), view);
+    hxu_invalidate(a->out_body);
+}
+
+void out_add_at(app *a, const char *line, int kind, const char *file, int ln, int col) {
+    out_add(a, line);
+    diag *d = &a->out[a->nout - 1].d;
+    d->kind = kind; d->line = ln; d->col = col;
+    snprintf(d->file, sizeof d->file, "%s", file);
+    out_scroll_end(a);
+}
 
 void out_add(app *a, const char *line) {
     if (a->nout == OUT_MAX) {                            /* keep the newest */

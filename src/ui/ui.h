@@ -18,6 +18,7 @@
 #ifndef HXIDE_UI_H
 #define HXIDE_UI_H
 
+#include "edit.h"
 #include "hxui.h"
 #include "model.h"
 #include "proj.h"
@@ -26,6 +27,29 @@
 #include <sys/types.h>
 
 typedef struct { char *text; diag d; } out_line;
+
+/* an open file: kept while hxide runs, so switching files keeps unsaved edits */
+typedef struct {
+    char    *rel;
+    editor   ed;
+    int      ok;                 /* loaded as text */
+    int      lang;               /* LANG_* for colours */
+    int     *hl;                 /* the highlighter's state at the start of each line */
+    int      hl_cap, hl_valid;   /* hl[0..hl_valid] are right */
+    hxu_unit y, x;               /* scrolled by */
+    int      mark_line;          /* 1-based, 0 none: the line jumped to */
+    int64_t  mtime;              /* on disk when loaded or saved */
+} doc;
+
+/* a one-line text field (the find bar's) */
+typedef struct field {
+    struct app *a;
+    editor      ed;
+    hxu_unit    x;               /* scrolled by */
+    void      (*changed)(struct app *a, struct field *f);
+    int       (*key)(struct app *a, struct field *f, const hxu_key *k);   /* 1: handled */
+    const char *hint;
+} field;
 
 typedef struct app {
     hxu        *ui;
@@ -48,11 +72,21 @@ typedef struct app {
     char       *selected;                      /* rel of the file shown */
 
     /* the code view */
-    textdoc     doc;
-    int         doc_ok;
-    char       *doc_rel;
-    int         mark_line;                     /* 1-based, 0 none: the line jumped to */
-    hxu_unit    code_y, code_x;                /* scrolled by */
+    doc       **docs;
+    int         ndocs;
+    doc        *cur;                           /* the one shown; NULL before any */
+    char       *doc_rel;                       /* cur->rel, or NULL */
+    int         caret_on;
+    uint64_t    blink_due;                     /* hxu_time_us of the next blink */
+    uint64_t    last_click;                    /* for double and triple clicks */
+    int         clicks, click_line;
+
+    /* the find bar */
+    hxu_surface *find_bar, *find_box, *repl_box;
+    field       find, repl;
+    int         find_open, repl_open, find_flags;
+    epos        find_from;                     /* where incremental search starts */
+    int         close_warned;
 
     /* the output */
     out_line   *out;
@@ -89,11 +123,26 @@ void app_toggle_exclude(app *a, const char *rel);
 /* views.c */
 void tree_build(app *a, hxu_surface *pane);
 void tree_refresh(app *a);                              /* rows again after expanding, rescans */
-void code_build(app *a, hxu_surface *pane);
-void code_scroll_to_line(app *a, int line);
 void out_build(app *a, hxu_surface *pane);
 void out_clear(app *a);
 void out_add(app *a, const char *line);
+void out_add_at(app *a, const char *line, int kind, const char *file, int ln, int col);   /* a known place */
+
+/* code.c */
+void code_build(app *a, hxu_surface *pane);
+void code_scroll_to_line(app *a, int line);
+void code_changed(app *a);                              /* after an edit: scroll to the caret, mark modified */
+doc *doc_find(app *a, const char *rel);
+doc *doc_open(app *a, const char *rel);                 /* loaded, or the one already open */
+int  doc_save(app *a, doc *d);                          /* 0 ok */
+int  docs_save_all(app *a);                             /* how many were saved; -1 if one failed */
+int  docs_modified(app *a);
+void docs_free(app *a);
+void find_show(app *a, int replace);
+void find_hide(app *a);
+void project_search(app *a);
+void caret_wake(app *a, uint64_t now);                  /* the root's "wake" */
+void caret_kick(app *a);                                /* shown now, blinking from now */
 
 /* drawing helpers, views.c */
 enum {
