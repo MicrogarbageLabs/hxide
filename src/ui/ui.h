@@ -151,7 +151,8 @@ typedef struct ws {
     /* the output */
     out_line   *out;
     int         nout, capout, out_follow;
-    hxu_unit    out_scroll;
+    hxu_unit    out_scroll, out_x;             /* scrolled down, and across */
+    int         out_cols;                      /* the longest line, in characters */
 
     /* the running build or test */
     const char *config;                        /* "debug" or "release" */

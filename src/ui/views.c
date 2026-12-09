@@ -302,13 +302,18 @@ void tree_build(app *a, hxu_surface *pane) {
 void out_clear(app *a) {
     for (int i = 0; i < a->w->nout; i++) free(a->w->out[i].text);
     a->w->nout = 0;
-    a->w->out_scroll = 0;
+    a->w->out_scroll = a->w->out_x = 0;
+    a->w->out_cols = 0;
     a->out_hover = -1;
     a->w->out_follow = 1;
     if (a->out_body) hxu_invalidate(a->out_body);
 }
 
-static hxu_unit out_height(app *a) { return a->w->nout * a->row_h + PAD; }
+static hxu_unit out_width(app *a) { return PAD * 2 + a->w->out_cols * a->char_w; }
+static hxu_unit out_height(app *a) {                    /* room under the last line for the bar along the bottom */
+    int across = a->out_body && out_width(a) > hxu_bounds(a->out_body).w;
+    return a->w->nout * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+}
 
 static void out_scroll_end(app *a) {
     if (!a->out_body) return;
@@ -336,6 +341,9 @@ void out_add(app *a, const char *line) {
     out_line *o = &a->w->out[a->w->nout++];
     o->text = xstrdup(line);
     o->d = diag_parse(line);
+    int cols = 0;                                           /* the mono font: a character each */
+    for (const char *c = line; *c; c++) cols += ((unsigned char)*c & 0xC0) != 0x80;
+    if (cols > a->w->out_cols) a->w->out_cols = cols;
     if (a->out_body) {
         hxu_unit view = hxu_bounds(a->out_body).h;
         if (a->w->out_follow) a->w->out_scroll = out_height(a) - view;
@@ -344,7 +352,7 @@ void out_add(app *a, const char *line) {
     }
 }
 
-static sbars out_bars(app *a) { return (sbars){ .y = &a->w->out_scroll, .h = out_height(a) }; }
+static sbars out_bars(app *a) { return (sbars){ .y = &a->w->out_scroll, .h = out_height(a), .x = &a->w->out_x, .w = out_width(a) }; }
 
 static void out_draw(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
@@ -361,9 +369,10 @@ static void out_draw(hxu_surface *s, hxu_canvas *c) {
         hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4;
         int link = o->d.line > 0;
         if (link && i == a->out_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
-        hxu_unit w = hxu_draw_text(c, a->mono, a->fs, PAD, base, o->text, -1, diag_color(o->d.kind));
+        hxu_unit x = PAD - a->w->out_x;
+        hxu_unit w = hxu_draw_text(c, a->mono, a->fs, x, base, o->text, -1, diag_color(o->d.kind));
         if (link && i == a->out_hover)
-            hxu_line(c, PAD, base + HXU_DP(2), PAD + w, base + HXU_DP(2), HXU_DP(1), HXU_CAP_BUTT, diag_color(o->d.kind));
+            hxu_line(c, x, base + HXU_DP(2), x + w, base + HXU_DP(2), HXU_DP(1), HXU_CAP_BUTT, diag_color(o->d.kind));
     }
     sbars sb = out_bars(a);
     sbars_draw(a, s, c, &sb);
@@ -385,7 +394,10 @@ static int out_on(hxu_surface *s, hxu_event *e) {
     switch (e->type) {
     case HXU_EV_WHEEL: {
         hxu_unit view = hxu_bounds(s).h;
-        scroll_by(&a->w->out_scroll, p->wheel_y, 3 * a->row_h, out_height(a), view);
+        int32_t dx = p->wheel_x, dy = p->wheel_y;
+        if (p->mods & HXU_MOD_SHIFT) { dx = dy; dy = 0; }
+        scroll_by(&a->w->out_scroll, dy, 3 * a->row_h, out_height(a), view);
+        scroll_by(&a->w->out_x, dx, 6 * a->char_w, out_width(a), hxu_bounds(s).w);
         a->w->out_follow = a->w->out_scroll >= out_height(a) - view - a->row_h;   /* back at the end: follow again */
         hxu_invalidate(s);
         return 1;
@@ -408,6 +420,7 @@ static int out_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_RESIZE:
         if (a->w->out_follow) a->w->out_scroll = out_height(a) - hxu_bounds(s).h;
         clamp_scroll(&a->w->out_scroll, out_height(a), hxu_bounds(s).h);
+        clamp_scroll(&a->w->out_x, out_width(a), hxu_bounds(s).w);
         return 0;
     }
     return 0;
