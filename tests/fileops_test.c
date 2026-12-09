@@ -97,3 +97,51 @@ TEST(trashes_files_and_whole_folders) {
     free(rm); free(dir); free(f1); free(f2); free(want); free(want2); free(moved); free(info); free(info2);
     free(path_line); free(trash); free(data); free(d);
 }
+
+TEST(copies_and_moves) {
+    char *d = tmp();
+    REQUIRE(d);
+    char err[512];
+    char *a = xprintf("%s/a", d), *f = xprintf("%s/a/sub/x.c", d), *link = xprintf("%s/a/l", d);
+    REQUIRE(write_file(f, "int x;", 6) == 0);
+    chmod(f, 0750);
+    REQUIRE(symlink("sub/x.c", link) == 0);
+
+    char *b = xprintf("%s/b", d);                             /* a folder, copied whole */
+    CHECK(fs_copy(a, b, err, sizeof err) == 0);
+    char *bf = xprintf("%s/b/sub/x.c", d), *bl = xprintf("%s/b/l", d);
+    char *t = read_file(bf, NULL);
+    CHECK_STR(t, "int x;");
+    free(t);
+    struct stat st;
+    CHECK(stat(bf, &st) == 0 && (st.st_mode & 0777) == 0750);
+    char lt[64] = "";
+    CHECK(readlink(bl, lt, sizeof lt - 1) > 0);
+    CHECK_STR(lt, "sub/x.c");                                 /* a link stays a link */
+    CHECK(fs_copy(a, b, err, sizeof err) != 0);               /* not over what's there */
+    char *into = xprintf("%s/a/sub/a2", d);
+    CHECK(fs_copy(a, into, err, sizeof err) != 0);            /* nor into itself */
+    CHECK(strstr(err, "into itself") != NULL);
+
+    char *c = xprintf("%s/c", d);                             /* moving: the original goes */
+    CHECK(fs_move(b, c, err, sizeof err) == 0);
+    CHECK(!exists(b) && exists(c));
+    CHECK(fs_move(a, into, err, sizeof err) != 0);
+    CHECK(exists(a));
+
+    char *n1 = fs_free_name(d, "a"), *n2 = xprintf("%s/a copy", d);   /* names not taken */
+    CHECK_STR(n1, n2);
+    char *sub = xprintf("%s/a/sub", d);
+    char *n3 = fs_free_name(sub, "x.c"), *n4 = xprintf("%s/a/sub/x copy.c", d);
+    CHECK_STR(n3, n4);
+    REQUIRE(write_file(n4, "", 0) == 0);
+    char *n5 = fs_free_name(sub, "x.c"), *n6 = xprintf("%s/a/sub/x copy 2.c", d);
+    CHECK_STR(n5, n6);
+    char *n7 = fs_free_name(sub, "new.c"), *n8 = xprintf("%s/a/sub/new.c", d);
+    CHECK_STR(n7, n8);
+
+    char *rm = xprintf("rm -rf '%s'", d);
+    CHECK(system(rm) == 0);
+    free(rm); free(a); free(f); free(link); free(b); free(bf); free(bl); free(into); free(c);
+    free(n1); free(n2); free(sub); free(n3); free(n4); free(n5); free(n6); free(n7); free(n8); free(d);
+}

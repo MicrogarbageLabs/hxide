@@ -113,7 +113,16 @@ typedef struct app {
     /* the dialog box (dialogs.c, which keeps the rest) */
     hxu_surface *dlg_scrim, *dlg_box, *dlg_input;
 
-    /* the file tree */
+    /* the project explorer (views.c) and the file browser under it (browser.c) */
+    hxu_surface *proj_head, *bsplit, *bro_head, *bro_body;
+    hxu_unit    ex_h;                          /* the explorer's height, header included */
+    struct bnode *bro_root, **bro_rows;
+    int         bro_nrows, bro_cap, bro_hover, bro_hidden, bro_up_hover;
+    int         bro_press, bro_dragging, bro_drop;
+    hxu_unit    bro_press_x, bro_press_y, bro_scroll;
+    char       *bro_sel;                       /* the browser's picked row, by path */
+    strv        fclip;                         /* paths cut or copied, for Paste */
+    int         fclip_cut;
     fnode      *tree;
     fnode     **rows;
     int         nrows, tree_hover;
@@ -250,8 +259,16 @@ void tabs_reveal(app *a);                               /* the shown file's tab 
 void tabs_step(app *a, int dir);                        /* the next (1) or previous (-1) tab */
 void tabs_close_all(app *a);                            /* unsaved ones stay */
 
+/* browser.c */
+void browser_build(app *a, hxu_surface *pane);
+void browser_free(app *a);
+void browser_refresh(app *a);                           /* read the folders again */
+void browser_set_root(app *a, const char *path);
+void file_menu(app *a, const char *path, int is_dir, hxu_unit gx, hxu_unit gy, int in_browser);   /* right-click */
+
 /* views.c */
 void tree_build(app *a, hxu_surface *pane);
+#define PANE_HEAD_H HXU_DP(24)                          /* "PROJECT", "FILES" */
 void tree_refresh(app *a);                              /* rows again after expanding, rescans */
 void out_build(app *a, hxu_surface *pane);
 void out_clear(app *a);

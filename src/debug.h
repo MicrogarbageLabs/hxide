@@ -95,6 +95,7 @@ void dbg_bp_clear(dbg *d);
    file: its breakpoints below move with their code; one on a line taken out
    goes to `after`, the line what was left of it joined. */
 void dbg_bp_shift(dbg *d, const char *path, int after, int delta);
+void dbg_bp_move(dbg *d, const char *old, const char *new_);   /* a file or folder was moved or renamed */
 
 void dbg_watch_add(dbg *d, const char *expr);
 void dbg_watch_remove(dbg *d, int i);

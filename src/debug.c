@@ -565,6 +565,21 @@ void dbg_bp_shift(dbg *d, const char *path, int after, int delta) {
     if (moved && d->r && d->configured) send_bps(d, path);
 }
 
+void dbg_bp_move(dbg *d, const char *old, const char *new_) {
+    size_t on = strlen(old);
+    strv sent = { 0 };
+    for (int i = 0; i < d->nbps; i++) {
+        char *p = d->bps[i].path;
+        if (strncmp(p, old, on) || (p[on] != '/' && p[on])) continue;
+        if (d->r && d->configured && !sv_has(&sent, p)) sv_push(&sent, p);   /* the old file's go */
+        d->bps[i].path = xprintf("%s%s", new_, p + on);
+        free(p);
+    }
+    for (int i = 0; i < sent.n; i++) send_bps(d, sent.v[i]);
+    if (sent.n) for (int i = 0; i < d->nbps; i++) if (!strncmp(d->bps[i].path, new_, strlen(new_))) { send_bps(d, d->bps[i].path); break; }
+    sv_free(&sent);
+}
+
 void dbg_watch_add(dbg *d, const char *expr) {
     char *key = xprintf("W:%s", expr);
     for (int i = 0; i < d->nwatches; i++) if (!strcmp(d->watches[i]->key, key)) { free(key); return; }

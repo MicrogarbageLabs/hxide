@@ -18,4 +18,14 @@ int  fs_make_dir(const char *path, char *err, size_t nerr);    /* 0 ok; with any
 int  fs_trash(const char *path, char **where, char *err, size_t nerr);
 char *fs_trash_dir(void);                                      /* the home trash; free it */
 
+/* Copy a file or a whole folder (links stay links, modes are kept) to dst,
+   which must not be there. 0 ok. */
+int  fs_copy(const char *src, const char *dst, char *err, size_t nerr);
+/* Move (or rename) src to dst, which must not be there; across drives it's a
+   copy, then the original is removed once the copy is whole. Not into itself. */
+int  fs_move(const char *src, const char *dst, char *err, size_t nerr);
+/* A path in dir for name that isn't taken: name, else "name copy", "name copy 2",
+   ... with the extension kept at the end ("main copy.c"). Free it. */
+char *fs_free_name(const char *dir, const char *name);
+
 #endif

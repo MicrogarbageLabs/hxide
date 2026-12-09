@@ -116,7 +116,12 @@ static int split_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_POINTER_MOVE: {
         if (!(p->buttons & 1)) return 1;
         hxu_rect root = hxu_bounds(hxu_root(a->ui));
-        if (s == a->dsplit) {
+        if (s == a->bsplit) {                          /* between the explorer and the browser */
+            hxu_unit h = hxu_bounds(a->tree_pane).h;
+            a->ex_h = p->gy - TOP_H - SPLIT / 2;
+            if (a->ex_h > h - HXU_DP(80)) a->ex_h = h - HXU_DP(80);
+            if (a->ex_h < HXU_DP(80)) a->ex_h = HXU_DP(80);
+        } else if (s == a->dsplit) {
             a->dbg_w = root.w - p->gx - SPLIT / 2;
             if (a->dbg_w < HXU_DP(160)) a->dbg_w = HXU_DP(160);
             if (a->dbg_w > root.w - a->tree_w - HXU_DP(200)) a->dbg_w = root.w - a->tree_w - HXU_DP(200);
@@ -145,6 +150,18 @@ void app_relayout(app *a) {
     hxu_set_anchor(a->out_pane, (hxu_anchor){ 0, 65536, 65536, 65536 }, tw + SPLIT, -(STATUS_H + oh), -rw, -STATUS_H);
     hxu_set_anchor(a->dsplit, (hxu_anchor){ 65536, 0, 65536, 65536 }, -rw, TOP_H, -dw, -STATUS_H);   /* nothing wide when hidden */
     hxu_set_anchor(a->dbg_pane, (hxu_anchor){ 65536, 0, 65536, 65536 }, -dw, TOP_H, 0, -STATUS_H);
+    /* the left pane: the explorer, a splitter, the browser */
+    hxu_rect root = hxu_bounds(hxu_root(a->ui));
+    hxu_unit lh = root.h - TOP_H - STATUS_H;
+    if (a->ex_h <= 0) a->ex_h = lh * 9 / 20;
+    if (a->ex_h > lh - HXU_DP(80)) a->ex_h = lh - HXU_DP(80);
+    if (a->ex_h < HXU_DP(80)) a->ex_h = HXU_DP(80);
+    hxu_unit e = a->ex_h;
+    hxu_set_anchor(a->proj_head, (hxu_anchor){ 0, 0, 65536, 0 }, 0, 0, 0, PANE_HEAD_H);
+    hxu_set_anchor(a->tree_body, (hxu_anchor){ 0, 0, 65536, 0 }, 0, PANE_HEAD_H, 0, e);
+    hxu_set_anchor(a->bsplit, (hxu_anchor){ 0, 0, 65536, 0 }, 0, e, 0, e + SPLIT);
+    hxu_set_anchor(a->bro_head, (hxu_anchor){ 0, 0, 65536, 0 }, 0, e + SPLIT, 0, e + SPLIT + PANE_HEAD_H);
+    hxu_set_anchor(a->bro_body, HXU_STRETCH, 0, e + SPLIT + PANE_HEAD_H, 0, 0);
 }
 
 /* ---- files ---------------------------------------------------------------------------------- */
@@ -265,6 +282,7 @@ static void drain(hxu *ui, void *arg) {
     ftree_free(a->tree);
     a->tree = t;
     tree_refresh(a);
+    browser_refresh(a);
     debug_built(a, status == 0);
 }
 
@@ -426,6 +444,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
     a->status = hxu_surface_new(root, &(hxu_surface_desc){ .name = "status", .anchor = { 0, 65536, 65536, 65536 },
         .t = -STATUS_H, .draw = status_draw, .user = a });
     tree_build(a, a->tree_pane);
+    a->bsplit = hxu_surface_new(a->tree_pane, &(hxu_surface_desc){ .name = "bsplit", .draw = split_draw, .on = split_on, .user = a });
+    browser_build(a, a->tree_pane);
     code_build(a, a->code_pane);
     out_build(a, a->out_pane);
     dview_build(a, a->dbg_pane);
@@ -485,6 +505,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
     lang_stop(a);
     lang_free(a);
     dview_free(a);
+    browser_free(a);
     dialog_free(a);
     chrome_free(a);
     out_clear(a);

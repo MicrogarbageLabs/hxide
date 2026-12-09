@@ -50,6 +50,28 @@ TEST(file_tree_rows) {
 
 static char *proj_text(const project *p) { return read_file(p->file, NULL); }
 
+TEST(project_rows_leave_out_what_isnt_built) {
+    char *d = mkproj("name = p\nexclude = old/\nsource = ../ext/far.c\n");
+    REQUIRE(d);
+    project p; char err[256];
+    REQUIRE(proj_load(d, &p, err, sizeof err) == 0);
+    fnode *t = ftree_scan(&p, NULL), **rows;
+    int n = ftree_project_rows(t, &rows);
+    /* README.md isn't part of it; old/ is (excluded, to bring back); the outside group last, open */
+    REQUIRE(n == 7);
+    CHECK_STR(rows[0]->name, "include"); CHECK_STR(rows[1]->name, "old"); CHECK_STR(rows[2]->name, "src");
+    CHECK_STR(rows[3]->name, "tests"); CHECK_STR(rows[4]->name, "p.hxproj");
+    CHECK(rows[5]->outside && rows[5]->is_dir);
+    CHECK_STR(rows[6]->rel, "../ext/far.c");
+    CHECK_STR(rows[6]->name, "far.c");
+    CHECK(rows[6]->outside && rows[6]->kind == FILE_SOURCE);
+    free(rows);
+    CHECK(is_header_file("a/b.hpp") && is_header_file("x.h") && !is_header_file("x.c"));
+    ftree_free(t);
+    proj_free(&p);
+    rmproj(d);
+}
+
 TEST(excluding_and_back_with_few_lines) {
     char *d = mkproj("# top\nname = p\nexclude = old/\n\n[debug]\ncflags = -g\n");
     REQUIRE(d);

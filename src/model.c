@@ -69,7 +69,52 @@ fnode *ftree_scan(const project *p, const fnode *old) {
     fnode *root = node_new("", "", 1, -1);
     root->expanded = 1;
     scan_dir(p, root, old);
+    if (p->extern_src.n) {                           /* source = files from outside the folder */
+        fnode *g = node_new("outside the folder", "\x01outside", 1, 0);
+        g->outside = 1;
+        const fnode *was = old ? ftree_find((fnode *)old, g->rel) : NULL;
+        g->expanded = was ? was->expanded : 1;
+        g->kids = xmalloc(sizeof *g->kids * (size_t)p->extern_src.n);
+        for (int i = 0; i < p->extern_src.n; i++) {
+            const char *r = p->extern_src.v[i], *base = strrchr(r, '/');
+            fnode *k = node_new(base ? base + 1 : r, r, 0, 1);
+            k->outside = 1;
+            k->kind = FILE_SOURCE;
+            g->kids[g->nkids++] = k;
+        }
+        root->kids = xrealloc(root->kids, sizeof *root->kids * (size_t)(root->nkids + 1));
+        root->kids[root->nkids++] = g;
+    }
     return root;
+}
+
+int is_header_file(const char *rel) {
+    static const char *const ext[] = { ".h", ".hh", ".hpp", ".hxx", ".h++", ".inc", ".inl", NULL };
+    for (int i = 0; ext[i]; i++) if (ends_with(rel, ext[i])) return 1;
+    return 0;
+}
+
+static int in_project(const fnode *n) {
+    if (n->outside) return 1;
+    if (!n->is_dir) return n->kind != FILE_OTHER || is_header_file(n->rel) || ends_with(n->rel, ".hxproj");
+    for (int i = 0; i < n->nkids; i++) if (in_project(n->kids[i])) return 1;
+    return 0;
+}
+
+static void project_rows_of(fnode *n, fnode ***rows, int *count, int *cap) {
+    for (int i = 0; i < n->nkids; i++) {
+        if (!in_project(n->kids[i])) continue;
+        if (*count == *cap) { *cap = *cap ? *cap * 2 : 64; *rows = xrealloc(*rows, sizeof **rows * (size_t)*cap); }
+        (*rows)[(*count)++] = n->kids[i];
+        if (n->kids[i]->is_dir && n->kids[i]->expanded) project_rows_of(n->kids[i], rows, count, cap);
+    }
+}
+
+int ftree_project_rows(fnode *root, fnode ***rows) {
+    int count = 0, cap = 0;
+    *rows = NULL;
+    project_rows_of(root, rows, &count, &cap);
+    return count;
 }
 
 void ftree_free(fnode *n) {
@@ -79,7 +124,7 @@ void ftree_free(fnode *n) {
 }
 
 void ftree_classify(fnode *n, const project *p) {
-    if (!n->is_dir) n->kind = proj_classify(p, n->rel);
+    if (!n->is_dir && !n->outside) n->kind = proj_classify(p, n->rel);
     for (int i = 0; i < n->nkids; i++) ftree_classify(n->kids[i], p);
 }
 

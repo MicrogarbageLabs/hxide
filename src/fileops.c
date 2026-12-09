@@ -5,6 +5,7 @@
 #include "util.h"
 
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -150,4 +151,106 @@ int fs_trash(const char *path, char **where, char *err, size_t nerr) {
     free(home);
     free(abs);
     return rc ? -1 : 0;
+}
+
+/* ---- copying and moving ---------------------------------------------------------- */
+
+static int there(const char *p) { struct stat st; return !lstat(p, &st); }
+
+static int copy_file(const char *src, const char *dst, mode_t mode) {
+    int in = open(src, O_RDONLY), out = -1, rc = -1;
+    if (in < 0) return -1;
+    out = open(dst, O_WRONLY | O_CREAT | O_EXCL, mode & 07777);
+    if (out < 0) { close(in); return -1; }
+    char b[65536];
+    for (;;) {
+        ssize_t n = read(in, b, sizeof b);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) goto done;
+        if (n == 0) break;
+        for (ssize_t off = 0; off < n;) {
+            ssize_t w = write(out, b + off, (size_t)(n - off));
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) goto done;
+            off += w;
+        }
+    }
+    rc = 0;
+done:
+    close(in);
+    if (close(out)) rc = -1;
+    return rc;
+}
+
+static int copy_any(const char *src, const char *dst) {
+    struct stat st;
+    if (lstat(src, &st)) return -1;
+    if (S_ISLNK(st.st_mode)) {
+        char t[PATH_MAX];
+        ssize_t n = readlink(src, t, sizeof t - 1);
+        if (n < 0) return -1;
+        t[n] = 0;
+        return symlink(t, dst);
+    }
+    if (S_ISREG(st.st_mode)) return copy_file(src, dst, st.st_mode);
+    if (!S_ISDIR(st.st_mode)) { errno = EINVAL; return -1; }
+    if (mkdir(dst, (st.st_mode & 07777) | 0700)) return -1;
+    DIR *d = opendir(src);
+    if (!d) return -1;
+    struct dirent *e;
+    int rc = 0;
+    while (!rc && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char *s = xprintf("%s/%s", src, e->d_name), *t = xprintf("%s/%s", dst, e->d_name);
+        rc = copy_any(s, t);
+        free(s); free(t);
+    }
+    closedir(d);
+    if (!rc) chmod(dst, st.st_mode & 07777);
+    return rc;
+}
+
+static int inside(const char *src, const char *dst) {   /* dst is src or in it */
+    char *s = absolute(src), *d = absolute(dst);
+    int r = s && d && !strncmp(d, s, strlen(s)) && (d[strlen(s)] == '/' || !d[strlen(s)]);
+    free(s); free(d);
+    return r;
+}
+
+int fs_copy(const char *src, const char *dst, char *err, size_t nerr) {
+    if (!there(src)) { snprintf(err, nerr, "%s: it isn't there", src); return -1; }
+    if (there(dst)) { snprintf(err, nerr, "%s: it's already there", dst); return -1; }
+    if (inside(src, dst)) { snprintf(err, nerr, "can't copy %s into itself", src); return -1; }
+    if (copy_any(src, dst)) {
+        int e = errno;
+        remove_tree(dst);                              /* not half a copy */
+        snprintf(err, nerr, "can't copy %s: %s", src, strerror(e));
+        return -1;
+    }
+    return 0;
+}
+
+int fs_move(const char *src, const char *dst, char *err, size_t nerr) {
+    if (!there(src)) { snprintf(err, nerr, "%s: it isn't there", src); return -1; }
+    if (there(dst)) { snprintf(err, nerr, "%s: it's already there", dst); return -1; }
+    if (inside(src, dst)) { snprintf(err, nerr, "can't move %s into itself", src); return -1; }
+    if (!rename(src, dst)) return 0;
+    if (errno != EXDEV) { snprintf(err, nerr, "can't move %s: %s", src, strerror(errno)); return -1; }
+    if (fs_copy(src, dst, err, nerr)) return -1;       /* another drive: copy, then the original goes */
+    if (remove_tree(src)) { snprintf(err, nerr, "copied %s, but couldn't remove the original", src); return -1; }
+    return 0;
+}
+
+char *fs_free_name(const char *dir, const char *name) {
+    char *p = xprintf("%s/%s", dir, name);
+    if (!there(p)) return p;
+    free(p);
+    const char *dot = strrchr(name, '.');
+    if (!dot || dot == name) dot = name + strlen(name);   /* .bashrc: no extension */
+    for (int k = 1;; k++) {
+        p = k == 1 ? xprintf("%s/%.*s copy%s", dir, (int)(dot - name), name, dot)
+                   : xprintf("%s/%.*s copy %d%s", dir, (int)(dot - name), name, k, dot);
+        if (!there(p)) return p;
+        free(p);
+    }
 }

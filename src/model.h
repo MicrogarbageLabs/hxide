@@ -11,6 +11,7 @@ typedef struct fnode {
     char          *name, *rel;     /* rel: from the root ("" for the root itself) */
     int            is_dir, expanded, depth;
     int            kind;           /* FILE_* (files), FILE_OTHER for directories */
+    int            outside;        /* a `source =` file from outside the folder, or their group */
     struct fnode **kids;
     int            nkids;
 } fnode;
@@ -24,6 +25,11 @@ fnode *ftree_find(fnode *root, const char *rel);
 void   ftree_reveal(fnode *root, const char *rel);  /* expand the directories down to it */
 /* The rows shown: the root's children, and the children of each expanded directory. */
 int    ftree_rows(fnode *root, fnode ***rows);      /* count; *rows is malloc'd */
+/* The same, but only what the project is made of: sources and tests (excluded
+   ones too, to bring back), headers, the project file, folders with any of
+   those in them, and the `source =` files from outside, in a group at the end. */
+int    ftree_project_rows(fnode *root, fnode ***rows);
+int    is_header_file(const char *rel);
 
 /* ---- the project file's excludes ---------------------------------------------------- */
 /* Make rel built (exclude = 0) or not (1), changing the fewest lines: drop a line

@@ -53,7 +53,7 @@ static hxu_surface *pane_body(hxu_surface *pane, const char *name, hxu_draw_fn d
 
 void tree_refresh(app *a) {
     free(a->rows);
-    a->nrows = ftree_rows(a->tree, &a->rows);
+    a->nrows = ftree_project_rows(a->tree, &a->rows);
     if (a->tree_body) {
         clamp_scroll(&a->tree_scroll, a->nrows * a->row_h + PAD, hxu_bounds(a->tree_body).h);
         hxu_invalidate(a->tree_body);
@@ -135,10 +135,23 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_LEAVE: a->tree_hover = -1; hxu_invalidate(s); return 1;
     case HXU_EV_POINTER_DOWN: {
         int i = tree_row_at(a, p->y);
+        if (p->button == HXU_BUTTON_RIGHT) {            /* the same menu as the file browser's */
+            fnode *n = i >= 0 ? a->rows[i] : NULL;
+            if (n && n->outside && n->is_dir) return 1;
+            char *path = !n ? xstrdup(a->proj.root) : n->rel[0] == '/' ? xstrdup(n->rel) : xprintf("%s/%s", a->proj.root, n->rel);
+            char *real = n && n->outside ? realpath(path, NULL) : NULL;
+            file_menu(a, real ? real : path, n ? n->is_dir : 1, p->gx, p->gy, 0);
+            free(real); free(path);
+            return 1;
+        }
         if (i < 0 || p->button != HXU_BUTTON_LEFT) return 1;
         fnode *n = a->rows[i];
         if (n->is_dir) { n->expanded = !n->expanded; tree_refresh(a); return 1; }
         hxu_unit x = PAD + n->depth * HXU_DP(14);
+        if (n->outside && n->kind != FILE_OTHER && p->x >= x - HXU_DP(4) && p->x < x + TICK + HXU_DP(4)) {
+            app_status(a, DIAG_NOTE, "%s is a source = line in the project file: take the line out to leave it out", n->rel);
+            return 1;
+        }
         if (n->kind != FILE_OTHER && p->x >= x - HXU_DP(4) && p->x < x + TICK + HXU_DP(4)) {
             char *rel = xstrdup(n->rel);                 /* the tree is rebuilt under it */
             app_toggle_exclude(a, rel);
@@ -152,8 +165,20 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
     return 0;
 }
 
+static void proj_head_draw(hxu_surface *s, hxu_canvas *c) {
+    app *a = hxu_user(s);
+    hxu_rect b = hxu_bounds(s);
+    hxu_fill(c, b, 0, C_PANEL);
+    hxu_fill(c, (hxu_rect){ 0, b.h - HXU_DP(1), b.w, HXU_DP(1) }, 0, C_LINE);
+    hxu_unit base = (b.h + a->ascent) / 2 - HXU_DP(2);
+    hxu_draw_text(c, a->sans, HXU_DP(11), HXU_DP(10), base, "PROJECT", -1, C_DIM);
+    hxu_unit w = text_width(a->sans, HXU_DP(11), "PROJECT") + HXU_DP(8);
+    hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10) + w, base, a->proj.name, -1, C_FAINT);
+}
+
 void tree_build(app *a, hxu_surface *pane) {
     a->tree_hover = -1;
+    a->proj_head = hxu_surface_new(pane, &(hxu_surface_desc){ .name = "project-head", .draw = proj_head_draw, .user = a });
     a->tree_body = pane_body(pane, "tree", tree_draw, tree_on, a, 0);
     tree_refresh(a);
 }
