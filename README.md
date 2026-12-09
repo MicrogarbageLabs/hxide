@@ -20,7 +20,10 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
 ```
 
 - **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build and a debug/release dropdown; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
-- **New file** (Ctrl+N) asks for a path in the project, starting from the folder of the file you're editing. Any extension works, and ending it with `/` makes a folder. **Open** (Ctrl+P or Ctrl+O) narrows the project's files as you type: names that start with what you typed come first, then names and paths that contain it, then paths that have its letters in order. **Close** (Ctrl+W) goes back to the file you had open before; on an unsaved file it warns once.
+- **Open File** (Ctrl+O) is a file browser: a path you can type, with the folder it names listed below and narrowed to what starts with what you've typed after the last slash. Folders come first and hidden files show when you type a dot. Up and Down pick, Tab completes, and Enter or a click opens a folder or the file. Backspace past a slash goes up a folder, and Project, Home and / jump. `~` is your home folder. Files outside the project open too.
+- **New File** (Ctrl+N) and **New Folder** (Ctrl+Shift+N) use the same browser, starting in the folder of the file you're editing: go to the folder, type the name (any extension), and press Enter. A new file opens straight away.
+- **The trash:** Shift+Delete on a row, or the bin that shows when you hover one, asks first, then moves it to the desktop's trash (`~/.local/share/Trash`, as file managers use, so it can be restored from there). A folder goes with everything in it, and nothing is deleted outright. File > Move File to Trash does the same for the file you're editing. Open files inside it are closed, and if one isn't saved, nothing is moved.
+- **Go to File** (Ctrl+P) narrows the project's files as you type: names that start with what you typed come first, then names and paths that contain it, then paths that have its letters in order. **Close** (Ctrl+W) goes back to the file you had open before; on an unsaved file it warns once.
 - **File tree:** each source file has a box. Unticking it excludes the file and writes the smallest change to the project file: it removes a line that said the opposite, or adds `exclude = path` (or `exclude = !path` inside an excluded folder). Excluded files are struck through, and test files are pink and tagged `test`. Clicking a file opens it.
 - **Editor:** draws only the lines on screen, coloured by a small C/C++ lexer that re-reads only from the first changed line. Click, drag, double-click a word, triple-click or click the gutter for a line, Shift to extend.
   - **Editing:** Enter keeps the indent and opens `{}` onto three lines. Tab and Shift+Tab indent selected lines, using the file's own indent (tabs or 2, 4 or 8 spaces, guessed from the file). Backspace steps back through soft tabs.
@@ -49,7 +52,8 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   | | |
   |---|---|
   | Ctrl+B, Ctrl+Shift+B, Ctrl+T, Ctrl+R | build, rebuild, test, switch debug and release |
-  | Ctrl+N, Ctrl+P (or Ctrl+O), Ctrl+W | new file, open a file, close it |
+  | Ctrl+N, Ctrl+Shift+N | new file, new folder |
+  | Ctrl+O, Ctrl+P, Ctrl+W | open a file, go to a file in the project, close the file |
   | Alt+F, Alt+E, Alt+B, Alt+D | the menus |
   | Esc | stop a run, or close the find bar |
   | Ctrl+S, Ctrl+Shift+S | save, save all |
@@ -64,7 +68,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   | F10, F11, Shift+F11 | step over, in, out |
   | Ctrl+Q | quit |
 - **Splitters** drag, and the cursor shows which way.
-- **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. `--break FILE:LINE`, `--watch EXPR` and `--run debug` set up a debugging session. That's how the window gets checked.
+- **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. `--break FILE:LINE`, `--watch EXPR` and `--run debug` set up a debugging session. That's how the window gets checked, under `xvfb-run -a` so the test windows stay off the screen.
 
 ## Building hxide
 
@@ -176,6 +180,7 @@ TEST(adds) {
 | `tests/json_test.c` (4 tests) | the JSON clangd sends: nested lookups, escapes and surrogate pairs, broken input refused, too-deep input refused without a stack overflow, strings written and read back |
 | `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
 | `tests/debug_test.c` (3 tests) | a session with the real `lldb-dap` (skipped without it or clang) on a program built for the test: a breakpoint verified and hit with its arguments passed, the frames' names, lines and files, locals of the top frame and of a caller opened, a step showing the caller's `count` change through a pointer and marked, what stays open across steps, a struct seen through a pointer changing, watches evaluated in a chosen frame, the program's output and exit code. Also an adapter that isn't there, and breakpoints moving with edited lines |
+| `tests/fileops_test.c` (2 tests) | making files and folders (with the folders above them, and not twice); the trash, in a trash of the test's own: a folder moved whole with what's in it, its `.trashinfo` with the original path (spaces escaped) and the date, a second thing of the same name getting `.2`, and refusing what isn't there, `/`, and what's already in the trash |
 | `tests/model_test.c` (4 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
 | `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
 

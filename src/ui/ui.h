@@ -36,8 +36,10 @@ typedef struct { char *text; diag d; } out_line;
 #define TOP_H     (MENUBAR_H + TOOLBAR_H)
 
 /* toolbar icons (chrome.c) */
-enum { IC_NONE, IC_NEW, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
-       IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT };
+enum { IC_NONE, IC_NEW, IC_NEW_DIR, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
+       IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT, IC_FOLDER, IC_FILE, IC_TRASH };
+
+enum { BROWSE_OPEN, BROWSE_NEW_FILE, BROWSE_NEW_DIR };
 
 struct app;
 /* a row of a popup menu */
@@ -106,14 +108,8 @@ typedef struct app {
     uint64_t    tip_due;
     char        tip_text[160];
 
-    /* the dialog box (dialogs.c) */
-    hxu_surface *dlg_scrim, *dlg_box, *dlg_input, *dlg_prev_focus;
-    field       dlg_field;
-    int         dlg_kind, dlg_sel, dlg_top;
-    char        dlg_title[200];
-    void      (*dlg_done)(struct app *a, const char *text);
-    strv        dlg_all;
-    int        *dlg_scores, *shown_files, nshown_files;
+    /* the dialog box (dialogs.c, which keeps the rest) */
+    hxu_surface *dlg_scrim, *dlg_box, *dlg_input;
 
     /* the file tree */
     fnode      *tree;
@@ -218,8 +214,14 @@ void tip_hide(app *a);
 void dialog_build(app *a);
 void dialog_free(app *a);
 void dialog_prompt(app *a, const char *title, const char *initial, const char *hint, void (*done)(app *, const char *));
+void dialog_confirm(app *a, const char *question, const char *yes_label, void (*yes)(app *));
+void dialog_browse(app *a, int mode);                   /* BROWSE_*: a path, with its folder listed */
 void dialog_new_file(app *a);
-void dialog_quick_open(app *a);
+void dialog_new_folder(app *a);
+void dialog_open_file(app *a);
+void dialog_quick_open(app *a);                         /* the project's files, narrowed as you type */
+void dialog_trash_file(app *a);                         /* the file being edited, asked first */
+int  trash_path(app *a, const char *path);              /* closes its files (not if unsaved); 0 ok */
 int  dialog_open(app *a);
 
 /* debugview.c */

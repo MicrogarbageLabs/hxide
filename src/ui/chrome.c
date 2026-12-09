@@ -71,6 +71,28 @@ void icon_draw(hxu_canvas *c, int icon, hxu_rect r, hxu_color col, hxu_color bg)
         seg(c, 8, 7, 8, 12.5f, 1.4f, col);
         seg(c, 5.25f, 9.75f, 10.75f, 9.75f, 1.4f, col);
         break;
+    case IC_NEW_DIR:
+        mv(1, 3); ln(6, 3); ln(7.5f, 4.8f); ln(15, 4.8f); ln(15, 14); ln(1, 14); hxu_path_close(P);
+        stroke(c, 1.3f, col);
+        seg(c, 8, 7, 8, 12, 1.4f, col);
+        seg(c, 5.5f, 9.5f, 10.5f, 9.5f, 1.4f, col);
+        break;
+    case IC_FOLDER:
+        mv(1, 3); ln(6, 3); ln(7.5f, 4.8f); ln(15, 4.8f); ln(15, 14); ln(1, 14); hxu_path_close(P);
+        fill(c, col);
+        break;
+    case IC_FILE:
+        page(c, col);
+        break;
+    case IC_TRASH:
+        seg(c, 2, 3.5f, 14, 3.5f, 1.3f, col);
+        mv(6, 3.5f); ln(6, 1.5f); ln(10, 1.5f); ln(10, 3.5f);
+        stroke(c, 1.2f, col);
+        mv(3.5f, 3.5f); ln(4.5f, 15); ln(11.5f, 15); ln(12.5f, 3.5f);
+        stroke(c, 1.3f, col);
+        seg(c, 6.5f, 6.5f, 6.8f, 12.5f, 1.1f, col);
+        seg(c, 9.5f, 6.5f, 9.2f, 12.5f, 1.1f, col);
+        break;
     case IC_OPEN:
         mv(1, 3); ln(6, 3); ln(7.5f, 4.8f); ln(14, 4.8f); ln(14, 6.8f);
         stroke(c, 1.3f, col);
@@ -232,11 +254,13 @@ typedef struct cmd {
 
 static const cmd CMDS[] = {
     { "new", "New File...", "Ctrl+N", IC_NEW, BIND, 'n', C, dialog_new_file, NULL, NULL, NULL },
-    { "open", "Open File...", "Ctrl+P", IC_OPEN, BIND, 'p', C, dialog_quick_open, NULL, NULL, NULL },
-    { "open_o", NULL, NULL, 0, BIND, 'o', C, dialog_quick_open, NULL, NULL, NULL },
+    { "new_dir", "New Folder...", "Ctrl+Shift+N", IC_NEW_DIR, BIND, 'n', C | S, dialog_new_folder, NULL, NULL, NULL },
+    { "open", "Open File...", "Ctrl+O", IC_OPEN, BIND, 'o', C, dialog_open_file, NULL, NULL, NULL },
+    { "goto", "Go to File in Project...", "Ctrl+P", 0, BIND, 'p', C, dialog_quick_open, NULL, NULL, NULL },
     { "save", "Save", "Ctrl+S", IC_SAVE, BIND, 's', C, do_save, has_changes, NULL, NULL },
     { "save_all", "Save All", "Ctrl+Shift+S", IC_SAVE_ALL, BIND, 's', C | S, do_save_all, any_changes, NULL, NULL },
     { "close", "Close File", "Ctrl+W", IC_CLOSE, BIND, 'w', C, do_close, is_open, NULL, NULL },
+    { "trash", "Move File to Trash...", NULL, 0, NOBIND, 0, 0, dialog_trash_file, has_doc, NULL, NULL },
     { "quit", "Quit", "Ctrl+Q", 0, BIND, 'q', C, app_quit, NULL, NULL, NULL },
 
     { "undo", "Undo", "Ctrl+Z", 0, NOBIND, 0, 0, do_undo, has_doc, NULL, NULL },
@@ -310,7 +334,7 @@ int chrome_key(app *a, const hxu_key *k) {
 static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 #define NBAR 4
 static const char *const MENUS[NBAR][24] = {
-    { "new", "open", "-", "save", "save_all", "-", "close", "-", "quit", NULL },
+    { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "close", "trash", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
     { "build", "rebuild", "clean", "-", "test", "-", "stop_build", "-", "cfg_debug", "cfg_release", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
@@ -538,7 +562,7 @@ static int menubar_on(hxu_surface *s, hxu_event *e) {
 /* ---- the toolbar ------------------------------------------------------------------------------ */
 
 static const char *const TOOLS[] = {
-    "new", "open", "save", "save_all", "close", "|",
+    "new", "new_dir", "open", "save", "save_all", "close", "|",
     "build", "rebuild", "clean", "test", "stop_build", "cfg", "|",
     "debug", "pause", "stop_debug", "over", "into", "out",
 };
