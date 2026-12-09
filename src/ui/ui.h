@@ -20,6 +20,7 @@
 
 #include "edit.h"
 #include "hxui.h"
+#include "lsp.h"
 #include "model.h"
 #include "proj.h"
 
@@ -27,6 +28,12 @@
 #include <sys/types.h>
 
 typedef struct { char *text; diag d; } out_line;
+
+/* what clangd says about a place in a file */
+typedef struct { int line, col, end_line, end_col, severity; char *msg; } ldiag;   /* severity 1 error .. 4 hint */
+
+/* a completion clangd offered */
+typedef struct { char *label, *insert, *detail, *filter, *sort; int kind, has_range; epos from; } citem;
 
 /* an open file: kept while hxide runs, so switching files keeps unsaved edits */
 typedef struct {
@@ -39,6 +46,10 @@ typedef struct {
     hxu_unit y, x;               /* scrolled by */
     int      mark_line;          /* 1-based, 0 none: the line jumped to */
     int64_t  mtime;              /* on disk when loaded or saved */
+    int      lsp_open;           /* clangd has it */
+    uint64_t lsp_version;        /* the editor version clangd has */
+    ldiag   *diags;
+    int      ndiags;
 } doc;
 
 /* a one-line text field (the find bar's) */
@@ -87,6 +98,20 @@ typedef struct app {
     int         find_open, repl_open, find_flags;
     epos        find_from;                     /* where incremental search starts */
     int         close_warned;
+
+    /* clangd (lang.c) */
+    lsp        *lsp;
+    int         lsp_posted;                    /* a drain is on its way to the UI thread (atomic) */
+    uint64_t    sync_due;                      /* send edits to clangd then; 0 none */
+    hxu_surface *comp_pop;
+    citem      *items;
+    int         nitems, *shown, nshown, csel, ctop;
+    int         comp_open, comp_id, comp_incomplete;
+    epos        comp_start;                    /* where the word being completed starts */
+    doc        *comp_doc;
+    int         def_id;
+    struct { char *rel; epos at; } back[32];   /* where F12 came from: Alt+Left goes back */
+    int         nback;
 
     /* the output */
     out_line   *out;
@@ -143,6 +168,25 @@ void find_hide(app *a);
 void project_search(app *a);
 void caret_wake(app *a, uint64_t now);                  /* the root's "wake" */
 void caret_kick(app *a);                                /* shown now, blinking from now */
+void code_caret_xy(app *a, hxu_unit *x, hxu_unit *y);   /* the caret's bottom left, in the code pane */
+
+/* lang.c: clangd */
+void lang_start(app *a);
+void lang_stop(app *a);
+void lang_opened(app *a, doc *d);                       /* a C/C++ file was opened */
+void lang_edited(app *a, doc *d);                       /* after typing: sync soon */
+void lang_saved(app *a, doc *d);
+void lang_tick(app *a, uint64_t now);                   /* the root's "wake" */
+void lang_typed(app *a, const char *text);              /* after a character went in */
+void lang_after_key(app *a, const hxu_key *k);          /* after an editing key: the popup follows or closes */
+void lang_build_popup(app *a);
+void lang_free(app *a);
+void lang_complete(app *a, int explicit_);              /* Ctrl+Space */
+int  lang_comp_key(app *a, const hxu_key *k);           /* the popup's keys; 1 if it took it */
+void lang_comp_close(app *a);
+void lang_goto_def(app *a);                             /* F12, Ctrl+click */
+void lang_go_back(app *a);                              /* Alt+Left */
+const ldiag *lang_diag_at(doc *d, int line, int col);  /* the worst on the line, nearest col; NULL none */
 
 /* drawing helpers, views.c */
 enum {

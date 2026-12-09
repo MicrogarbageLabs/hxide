@@ -47,6 +47,7 @@ doc *doc_open(app *a, const char *rel) {
             epos keep = d->ed.cur;
             doc_load(a, d);
             ed_set_cursor(&d->ed, keep, 0);
+            lang_edited(a, d);
             app_status(a, DIAG_NOTE, "%s changed on disk: reloaded", rel);
         }
         return d;
@@ -59,6 +60,7 @@ doc *doc_open(app *a, const char *rel) {
     doc_load(a, d);
     a->docs = xrealloc(a->docs, sizeof *a->docs * (size_t)(a->ndocs + 1));
     a->docs[a->ndocs++] = d;
+    lang_opened(a, d);
     return d;
 }
 
@@ -69,6 +71,7 @@ int doc_save(app *a, doc *d) {
     d->mtime = mtime_ns(path);
     free(path);
     if (rc) app_status(a, DIAG_ERROR, "can't save %s", d->rel);
+    else lang_saved(a, d);
     return rc;
 }
 
@@ -190,6 +193,13 @@ void code_changed(app *a) {
     was = now;
 }
 
+void code_caret_xy(app *a, hxu_unit *x, hxu_unit *y) {
+    hxu_rect r = hxu_layout_rect(a->code_body);
+    doc *d = a->cur;
+    *x = r.x + text_x(a) + (d ? ed_vis_col(&d->ed, d->ed.cur.line, d->ed.cur.col) * a->char_w : 0);
+    *y = r.y + PAD / 2 + (d ? (d->ed.cur.line + 1) * a->row_h - d->y : 0);
+}
+
 void code_scroll_to_line(app *a, int line) {
     if (!a->cur) return;
     hxu_unit view = hxu_bounds(a->code_body).h;
@@ -266,6 +276,22 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
             col += cols;
             j = z;
         }
+        /* what clangd says: a wavy line under it, a dot in the gutter */
+        hxu_color dot = 0;
+        for (int g = 0; g < d->ndiags; g++) {
+            const ldiag *x = &d->diags[g];
+            if (i < x->line || i > x->end_line) continue;
+            hxu_color col = x->severity == 1 ? C_ERROR : x->severity == 2 ? C_WARN : C_DIM;
+            if (!dot || x->severity == 1) dot = col;
+            int c0 = i == x->line ? x->col : 0, c1 = i == x->end_line ? x->end_col : l->n;
+            if (c0 > l->n) c0 = l->n;
+            if (c1 > l->n) c1 = l->n;
+            int v0 = ed_vis_col(e, i, c0), v1 = ed_vis_col(e, i, c1);
+            if (v1 <= v0) v1 = v0 + 1;
+            hxu_unit wy = y + a->row_h - HXU_DP(3), step = HXU_DP(3);
+            for (hxu_unit wx = tx + v0 * a->char_w; wx < tx + v1 * a->char_w; wx += step)
+                hxu_line(c, wx, wy + ((wx / step) & 1 ? HXU_DP(1.5) : 0), wx + step, wy + ((wx / step) & 1 ? 0 : HXU_DP(1.5)), HXU_DP(1), HXU_CAP_ROUND, col);
+        }
         /* the caret */
         if (focused && a->caret_on && i == e->cur.line)
             hxu_fill(c, (hxu_rect){ tx + ed_vis_col(e, i, e->cur.col) * a->char_w - HXU_DP(1), y + HXU_DP(1), HXU_DP(2), a->row_h - HXU_DP(2) }, 0, 0xFFE0E0E0u);
@@ -275,6 +301,7 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
         int n = snprintf(num, sizeof num, "%d", i + 1);
         hxu_draw_text(c, a->mono, a->fs, gw - PAD - n * a->char_w, base, num, n,
                       i == e->cur.line || i + 1 == d->mark_line ? C_TEXT : C_FAINT);
+        if (dot) hxu_fill_ellipse(c, (hxu_rect){ HXU_DP(3), y + a->row_h / 2 - HXU_DP(2.5), HXU_DP(5), HXU_DP(5) }, dot);
     }
     free(kinds); free(dk);
     buf_free(&disp);
@@ -365,6 +392,7 @@ static int code_key(app *a, const hxu_key *k) {
     }
     if (!ctrl) return 0;
     switch (k->key) {
+    case HXU_KEY_SPACE: lang_complete(a, 1); return 2;
     case 'c': copy_out(a, 0); return 1;
     case 'x': copy_out(a, 1); return 1;
     case 's': if (!doc_save(a, d)) app_status(a, DIAG_OK, "saved %s", d->rel); return 1;
@@ -386,6 +414,7 @@ static int code_on(hxu_surface *s, hxu_event *e) {
         d->y += (hxu_unit)((int64_t)dy * 3 * a->row_h / 120);
         d->x += (hxu_unit)((int64_t)dx * 6 * a->char_w / 120);
         clamp_view(a);
+        lang_comp_close(a);
         hxu_invalidate(s);
         return 1;
     }
@@ -403,6 +432,14 @@ static int code_on(hxu_surface *s, hxu_event *e) {
         a->last_click = now;
         a->click_line = at.line;
         d->mark_line = 0;
+        lang_comp_close(a);
+        if ((p->mods & HXU_MOD_CTRL) && p->x >= gutter_w(a)) {   /* Ctrl+click: go to its definition */
+            ed_set_cursor(&d->ed, at, 0);
+            code_changed(a);
+            lang_goto_def(a);
+            a->clicks = 0;
+            return 1;
+        }
         if (p->x < gutter_w(a)) ed_select_line(&d->ed, at.line);          /* the gutter takes the line */
         else if (a->clicks == 2) ed_select_word(&d->ed, at);
         else if (a->clicks == 3) ed_select_line(&d->ed, at.line);
@@ -428,11 +465,19 @@ static int code_on(hxu_surface *s, hxu_event *e) {
         d->mark_line = 0;
         ed_insert(&d->ed, t->utf8, strlen(t->utf8));
         code_changed(a);
+        lang_edited(a, d);
+        lang_typed(a, t->utf8);
         return 1;
     }
     case HXU_EV_KEY_DOWN: {
+        if (lang_comp_key(a, e->data)) return 1;   /* the completion list has the arrows and Enter */
+        uint64_t v = d ? d->ed.version : 0;
         int r = code_key(a, e->data);
-        if (r == 1) code_changed(a);
+        if (r == 1) {
+            code_changed(a);
+            if (d && d->ed.version != v) lang_edited(a, d);
+            lang_after_key(a, e->data);
+        }
         return r != 0;
     }
     }
@@ -736,4 +781,5 @@ void code_build(app *a, hxu_surface *pane) {
     a->find_box = field_new(a, &a->find, a->find_bar, "what", 0, "Find (Enter, Shift+Enter; Alt+C case, Alt+W word)", find_changed, find_key);
     a->repl_box = field_new(a, &a->repl, a->find_bar, "with", BAR_H, "Replace with", NULL, repl_key);
     place_bar(a);
+    lang_build_popup(a);
 }

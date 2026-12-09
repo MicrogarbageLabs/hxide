@@ -72,8 +72,10 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_fill(c, b, 0, C_PANEL);
     hxu_fill(c, (hxu_rect){ 0, 0, b.w, HXU_DP(1) }, 0, C_LINE);
     hxu_unit base = (b.h + a->ascent) / 2;
-    hxu_unit left = hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, a->status_text, -1,
-                                  a->status_kind == DIAG_NONE ? C_DIM : diag_color(a->status_kind));
+    const ldiag *g = a->cur && a->cur->ok ? lang_diag_at(a->cur, a->cur->ed.cur.line, a->cur->ed.cur.col) : NULL;
+    hxu_unit left = g ? hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, g->msg, -1, g->severity == 1 ? C_ERROR : g->severity == 2 ? C_WARN : C_DIM)
+                      : hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, a->status_text, -1,
+                                      a->status_kind == DIAG_NONE ? C_DIM : diag_color(a->status_kind));
     const char *pf = strrchr(a->proj.file, '/');
     char right[700], where[64] = "";
     if (a->cur && a->cur->ok)
@@ -382,7 +384,7 @@ static int may_quit(app *a) {
 
 static int root_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
-    if (e->type == HXU_EV_WAKE) { caret_wake(a, *(uint64_t *)e->data); return 1; }
+    if (e->type == HXU_EV_WAKE) { caret_wake(a, *(uint64_t *)e->data); lang_tick(a, *(uint64_t *)e->data); return 1; }
     if (e->type == HXU_EV_CLOSE) { if (!may_quit(a)) return 1; app_stop(a); return 0; }   /* unhandled: quit */
     if (e->type != HXU_EV_KEY_DOWN || e->phase == HXU_PHASE_CAPTURE) return 0;
     hxu_key *k = e->data;
@@ -392,6 +394,8 @@ static int root_on(hxu_surface *s, hxu_event *e) {
     if (ctrl && k->key == 'r') { toggle_config(a); return 1; }
     if (ctrl && k->key == 'q') { if (may_quit(a)) { app_stop(a); hxu_quit(a->ui, 0); } return 1; }
     if (ctrl && shift && k->key == 'f') { project_search(a); return 1; }
+    if (k->key == HXU_KEY_F1 + 11) { lang_goto_def(a); return 1; }                  /* F12 */
+    if ((k->mods & HXU_MOD_ALT) && k->key == HXU_KEY_LEFT) { lang_go_back(a); return 1; }
     if (ctrl && k->key == 'f') { find_show(a, 0); return 1; }
     if (ctrl && k->key == 'h') { find_show(a, 1); return 1; }
     if (ctrl && shift && k->key == 's') {
@@ -506,6 +510,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
         app_open(a, r, line);
         free(r);
     }
+    lang_start(a);
     if (run) app_run(a, run);
     if (replay) {                                        /* an hxui recording: clicks and keys by surface */
         char *script = read_file(replay, NULL);
@@ -528,6 +533,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
     }
     app_stop(a);
     if (a->running) { pthread_join(a->reader, NULL); close(a->out_fd); }
+    lang_stop(a);
+    lang_free(a);
     out_clear(a);
     free(a->out);
     free(a->rows);

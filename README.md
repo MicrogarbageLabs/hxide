@@ -28,6 +28,11 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   - **Quitting with unsaved files** warns once, and the second close quits.
 - **Output:** builds and tests run in the background as `hxide build`/`hxide test`, the same commands CI uses. Errors are red, warnings yellow, notes grey, and passes green. Clicking a line with a location opens the file there, and F4 or F8 goes to the next error. Warnings from files that didn't need recompiling are shown again, so they stay visible until they're fixed.
 - **Find and replace:** Ctrl+F finds in the file as you type, starting from the selection, with every match boxed and "2 of 5" counted. Enter and Shift+Enter (or F3 and Shift+F3) go to the next and previous, and Alt+C and Alt+W match case and whole words. Ctrl+H adds a replace field: Enter replaces one, and Ctrl+Enter replaces all as one undo step.
+- **clangd:** found by itself (`clangd`, `clangd-18`, ...) or set with `HXIDE_CLANGD="command args"`, and `none` turns it off. Without it the editor works as before. Its log is `build/clangd.log`, and it reads `build/compile_commands.json`, so build once for it to know your flags.
+  - **Completion:** opens as you type a name (from the second letter, not in comments or strings), after `.`, `->` and `::`, or with Ctrl+Space. The list filters as you keep typing, best matches first, and asks clangd again when its list was incomplete. Up and Down choose, Enter or Tab accept, and Esc closes it.
+  - **Go to definition:** F12 or Ctrl+click goes there, even into system headers, and Alt+Left goes back.
+  - **Diagnostics:** clangd's warnings and errors are wavy lines with a dot in the gutter. The message for the caret's line shows in the status bar.
+  - **Sync:** edits are sent 300 ms after you stop typing, and straight away before a request.
 - **Project search:** Ctrl+Shift+F searches every file in the project, using what's being edited for open files. It searches for the find field's text, or the word at the caret. Results go to the output pane and are clickable.
 - **Keys:**
 
@@ -150,6 +155,8 @@ TEST(adds) {
 | `tests/proj_test.c` (7 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers |
 | `tests/edit_test.c` (11 tests) | the text model: undo a word at a time and back to unmodified, typing over a selection, Enter's indent and braces, soft-tab backspace, block indent and outdent, comments, word and line moves through UTF-8 and tabs, word and line selection, find wrapping both ways with case and whole word, replace and replace all as one step, paste and CRLF round trips, permissions kept |
 | `tests/hilite_test.c` (4 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines |
+| `tests/json_test.c` (4 tests) | the JSON clangd sends: nested lookups, escapes and surrogate pairs, broken input refused, too-deep input refused without a stack overflow, strings written and read back |
+| `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
 | `tests/model_test.c` (4 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
 | `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
 
@@ -157,7 +164,7 @@ TEST(adds) {
 
 1. ~~**Build and test from the command line.**~~
 2. ~~**The window:** a file tree that marks files included or excluded, build output with clickable errors, and a read-only code view.~~
-3. **Editing.** ~~Editing, undo, find and replace, project search, C/C++ colours.~~ Still to come: clangd for completion and go-to-definition (`compile_commands.json` is already written), replacing across the project, and tree-sitter in place of the lexer.
+3. **Editing.** ~~Editing, undo, find and replace, project search, C/C++ colours, clangd completion, go to definition and diagnostics.~~ Still to come: hover info and signature help, replacing across the project, and tree-sitter in place of the lexer.
 4. **Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.
 5. **Rust:** `cargo` builds, and the same debugger.
 6. **Microcontrollers:** RP2040 over SWD through `probe-rs`'s DAP server, then more targets.
