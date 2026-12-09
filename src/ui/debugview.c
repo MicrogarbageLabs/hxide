@@ -46,6 +46,7 @@ static void rows(app *a) {
 }
 
 static hxu_unit list_height(app *a) { return a->w->ndrows * a->row_h + PAD; }
+static sbars dbg_bars(app *a) { return (sbars){ .y = &a->w->dbg_scroll, .h = list_height(a) }; }
 
 static int row_at(app *a, hxu_unit y) {
     int i = (y + a->w->dbg_scroll - PAD / 2) / a->row_h;
@@ -134,13 +135,8 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
             hxu_line(c, xx, cy + HXU_DP(4), xx + HXU_DP(8), cy - HXU_DP(4), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
         }
     }
-    hxu_unit content = list_height(a);
-    if (content > b.h) {
-        hxu_unit h = (hxu_unit)((int64_t)b.h * b.h / content);
-        if (h < HXU_DP(20)) h = HXU_DP(20);
-        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * a->w->dbg_scroll / (content - b.h));
-        hxu_fill(c, (hxu_rect){ b.w - HXU_DP(6), yy, HXU_DP(4), h }, HXU_DP(2), 0x60FFFFFFu);
-    }
+    sbars sb = dbg_bars(a);
+    sbars_draw(a, s, c, &sb);
 }
 
 /* ---- the watch field ------------------------------------------------------------------------- */
@@ -199,6 +195,13 @@ static void show_frame(app *a, int i) {
 static int dbg_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
+    if (e->type == HXU_EV_POINTER_DOWN || e->type == HXU_EV_POINTER_MOVE || e->type == HXU_EV_POINTER_UP || e->type == HXU_EV_LEAVE) {
+        rows(a);
+        sbars sb = dbg_bars(a);
+        int took = sbars_on(a, s, e, &sb);
+        if (took == 2) place_watch(a);
+        if (took) { a->dbg_hover = -1; hxu_invalidate(s); return 1; }
+    }
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:

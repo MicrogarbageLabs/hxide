@@ -180,13 +180,36 @@ static hxu_unit code_height(app *a) { return a->w->cur ? (a->w->cur->ed.n + 3) *
 
 static hxu_unit text_x(app *a) { return gutter_w(a) + PAD - (a->w->cur ? a->w->cur->x : 0); }
 
+/* the longest line, in columns (tabs expanded); worked out again after an edit */
+static int widest(doc *d) {
+    if (d->wide_ver != d->ed.version + 1) {
+        int w = 0;
+        for (int i = 0; i < d->ed.n; i++) { int v = ed_vis_col(&d->ed, i, d->ed.l[i].n); if (v > w) w = v; }
+        d->wide = w;
+        d->wide_ver = d->ed.version + 1;
+    }
+    return d->wide;
+}
+
+/* how wide the text is: room past the longest line for the caret to show with some after it */
+static hxu_unit code_width(app *a) { return a->w->cur ? PAD + (widest(a->w->cur) + 8) * a->char_w + PAD * 3 : 0; }
+
+static sbars code_bars(app *a) {
+    doc *d = a->w->cur;
+    if (!d || !d->ok) return (sbars){ .cursor = HXU_CURSOR_TEXT };
+    return (sbars){ .y = &d->y, .h = code_height(a), .x = &d->x, .w = code_width(a), .x0 = gutter_w(a), .cursor = HXU_CURSOR_TEXT };
+}
+
 static void clamp_view(app *a) {
-    if (!a->w->cur) return;
-    hxu_unit view = hxu_bounds(a->code_body).h;
-    hxu_unit max = code_height(a) - view;
-    if (a->w->cur->y > max) a->w->cur->y = max;
-    if (a->w->cur->y < 0) a->w->cur->y = 0;
-    if (a->w->cur->x < 0) a->w->cur->x = 0;
+    doc *d = a->w->cur;
+    if (!d) return;
+    hxu_rect b = hxu_bounds(a->code_body);
+    hxu_unit max = code_height(a) - b.h;
+    if (d->y > max) d->y = max;
+    if (d->y < 0) d->y = 0;
+    hxu_unit xmax = code_width(a) - (b.w - gutter_w(a));
+    if (d->x > xmax) d->x = xmax;
+    if (d->x < 0) d->x = 0;
 }
 
 static void caret_visible(app *a) {
@@ -374,13 +397,8 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
     buf_free(&disp);
     free((char *)needle);
     hxu_fill(c, (hxu_rect){ gw - HXU_DP(1), 0, HXU_DP(1), b.h }, 0, C_LINE);
-    hxu_unit content = code_height(a);
-    if (content > b.h) {
-        hxu_unit h = (hxu_unit)((int64_t)b.h * b.h / content);
-        if (h < HXU_DP(20)) h = HXU_DP(20);
-        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * d->y / (content - b.h));
-        hxu_fill(c, (hxu_rect){ b.w - HXU_DP(6), yy, HXU_DP(4), h }, HXU_DP(2), 0x60FFFFFFu);
-    }
+    sbars sb = code_bars(a);
+    sbars_draw(a, s, c, &sb);
 }
 
 static epos pos_at(app *a, hxu_unit x, hxu_unit y) {
@@ -472,6 +490,12 @@ static int code_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
     doc *d = a->w->cur;
+    if (e->type == HXU_EV_POINTER_DOWN || e->type == HXU_EV_POINTER_MOVE || e->type == HXU_EV_POINTER_UP || e->type == HXU_EV_LEAVE) {
+        sbars sb = code_bars(a);
+        int took = sbars_on(a, s, e, &sb);
+        if (took == 2) { clamp_view(a); lang_comp_close(a); }
+        if (took) return 1;
+    }
     switch (e->type) {
     case HXU_EV_WHEEL: {
         if (!d) return 1;

@@ -75,6 +75,8 @@ typedef struct {
     int      bp_n, bp_caret;
     uint64_t used;               /* when it was last shown: closing goes back to the one before */     /* lines and caret line when last seen: breakpoints move with edits */
     int64_t  mtime;              /* on disk when loaded or saved */
+    int      wide;               /* the longest line, in columns ... */
+    uint64_t wide_ver;           /* ... as of this editor version + 1 */
     int      lsp_open;           /* clangd has it */
     uint64_t lsp_version;        /* the editor version clangd has */
     ldiag   *diags;
@@ -225,6 +227,12 @@ typedef struct app {
     int         watch_editing, dbg_hover;
 
     int         out_hover;
+
+    /* scroll bars (views.c): the one held, and the one under the pointer */
+    hxu_surface *sb_drag_s, *sb_hot_s;
+    int         sb_drag, sb_hot;               /* 1 down the side, 2 along the bottom */
+    hxu_unit    sb_grab;                       /* where along the thumb it was taken */
+
     char        status_text[256];
     int         status_kind;                   /* DIAG_* colour for the status */
 
@@ -373,5 +381,15 @@ enum {
 hxu_unit text_width(hxu_font *f, hxu_unit size, const char *s);
 hxu_color diag_color(int kind);
 void scroll_by(hxu_unit *scroll, int32_t wheel, hxu_unit step, hxu_unit content, hxu_unit view);
+
+/* A view's scroll bars, which the mouse can drag, or click in to jump there. */
+typedef struct {
+    hxu_unit *y, h;              /* scrolled down by, and the content's height; y NULL: no bar down the side */
+    hxu_unit *x, w;              /* scrolled across by, and the content's width; x NULL: none along the bottom */
+    hxu_unit  x0;                /* where the scrolled part starts across (after a gutter) */
+    int       cursor;            /* HXU_CURSOR_* off the bars */
+} sbars;
+void sbars_draw(app *a, hxu_surface *s, hxu_canvas *c, const sbars *b);
+int  sbars_on(app *a, hxu_surface *s, hxu_event *e, const sbars *b);   /* 0: not the bars'; 1: theirs; 2: and it scrolled */
 
 #endif

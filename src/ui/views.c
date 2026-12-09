@@ -34,13 +34,120 @@ void scroll_by(hxu_unit *scroll, int32_t wheel, hxu_unit step, hxu_unit content,
 
 static void clamp_scroll(hxu_unit *scroll, hxu_unit content, hxu_unit view) { scroll_by(scroll, 0, 0, content, view); }
 
-/* a thin bar on the right showing where the view is */
-static void scrollbar(hxu_canvas *c, hxu_rect b, hxu_unit scroll, hxu_unit content) {
-    if (content <= b.h) return;
-    hxu_unit h = (hxu_unit)((int64_t)b.h * b.h / content);
-    if (h < HXU_DP(20)) h = HXU_DP(20);
-    hxu_unit y = (hxu_unit)((int64_t)(b.h - h) * scroll / (content - b.h));
-    hxu_fill(c, (hxu_rect){ b.w - HXU_DP(6), y, HXU_DP(4), h }, HXU_DP(2), 0x60FFFFFFu);
+/* ---- scroll bars ----------------------------------------------------------------------- */
+
+#define SB_HIT HXU_DP(12)       /* how near the edge the pointer takes a bar */
+#define SB_MIN HXU_DP(24)       /* the shortest thumb */
+
+/* a bar's track (start, length) and its thumb (start, length); 0 if it has none */
+static int bar_geom(hxu_rect r, const sbars *b, int axis, hxu_unit *t0, hxu_unit *tl, hxu_unit *pos, hxu_unit *len) {
+    int down = b->y && b->h > r.h, across = b->x && b->w > r.w - b->x0;
+    hxu_unit content, view, at;
+    if (axis == 1) {
+        if (!down) return 0;
+        *t0 = 0; *tl = r.h - (across ? SB_HIT : 0);
+        content = b->h; view = r.h; at = *b->y;
+    } else {
+        if (!across) return 0;
+        *t0 = b->x0; *tl = r.w - b->x0 - (down ? SB_HIT : 0);
+        content = b->w; view = r.w - b->x0; at = *b->x;
+    }
+    if (*tl <= 0) return 0;
+    *len = (hxu_unit)((int64_t)*tl * view / content);
+    if (*len < SB_MIN) *len = SB_MIN;
+    if (*len > *tl) *len = *tl;
+    if (at > content - view) at = content - view;
+    if (at < 0) at = 0;
+    *pos = *t0 + (*tl > *len ? (hxu_unit)((int64_t)(*tl - *len) * at / (content - view)) : 0);
+    return 1;
+}
+
+static int bar_at(hxu_rect r, const sbars *b, hxu_unit x, hxu_unit y) {
+    hxu_unit t0, tl, pos, len;
+    if (bar_geom(r, b, 1, &t0, &tl, &pos, &len) && x >= r.w - SB_HIT && x < r.w && y >= t0 && y < t0 + tl) return 1;
+    if (bar_geom(r, b, 2, &t0, &tl, &pos, &len) && y >= r.h - SB_HIT && y < r.h && x >= t0 && x < t0 + tl) return 2;
+    return 0;
+}
+
+void sbars_draw(app *a, hxu_surface *s, hxu_canvas *c, const sbars *b) {
+    hxu_rect r = hxu_bounds(s);
+    for (int axis = 1; axis <= 2; axis++) {
+        hxu_unit t0, tl, pos, len;
+        if (!bar_geom(r, b, axis, &t0, &tl, &pos, &len)) continue;
+        int held = a->sb_drag_s == s && a->sb_drag == axis, hot = held || (a->sb_hot_s == s && a->sb_hot == axis);
+        hxu_unit th = hot ? HXU_DP(8) : HXU_DP(4), edge = HXU_DP(2);
+        hxu_color col = held ? 0xC0FFFFFFu : hot ? 0x90FFFFFFu : 0x60FFFFFFu;
+        if (axis == 1) {
+            if (hot) hxu_fill(c, (hxu_rect){ r.w - SB_HIT, t0, SB_HIT, tl }, 0, 0x18FFFFFFu);
+            hxu_fill(c, (hxu_rect){ r.w - edge - th, pos, th, len }, th / 2, col);
+        } else {
+            if (hot) hxu_fill(c, (hxu_rect){ t0, r.h - SB_HIT, tl, SB_HIT }, 0, 0x18FFFFFFu);
+            hxu_fill(c, (hxu_rect){ pos, r.h - edge - th, len, th }, th / 2, col);
+        }
+    }
+}
+
+/* the thumb's start at `at` less where it was taken: scroll to match */
+static void drag_to(app *a, hxu_rect r, const sbars *b, hxu_unit at) {
+    hxu_unit t0, tl, pos, len;
+    int axis = a->sb_drag;
+    if (!bar_geom(r, b, axis, &t0, &tl, &pos, &len) || tl <= len) return;
+    hxu_unit p = at - a->sb_grab;
+    if (p < t0) p = t0;
+    if (p > t0 + tl - len) p = t0 + tl - len;
+    hxu_unit room = axis == 1 ? b->h - r.h : b->w - (r.w - b->x0);
+    hxu_unit v = (hxu_unit)((int64_t)(p - t0) * room / (tl - len));
+    if (axis == 1) *b->y = v; else *b->x = v;
+}
+
+int sbars_on(app *a, hxu_surface *s, hxu_event *e, const sbars *b) {
+    if (e->phase != HXU_PHASE_TARGET) return 0;
+    hxu_rect r = hxu_bounds(s);
+    hxu_pointer *p = e->data;
+    switch (e->type) {
+    case HXU_EV_POINTER_DOWN: {
+        int axis = p->button == HXU_BUTTON_LEFT ? bar_at(r, b, p->x, p->y) : 0;
+        if (!axis) return 0;
+        hxu_unit t0, tl, pos, len, at = axis == 1 ? p->y : p->x;
+        bar_geom(r, b, axis, &t0, &tl, &pos, &len);
+        a->sb_grab = at >= pos && at < pos + len ? at - pos : len / 2;   /* off the thumb: it jumps there */
+        a->sb_drag = axis;
+        a->sb_drag_s = s;
+        drag_to(a, r, b, at);
+        hxu_invalidate(s);
+        return 2;
+    }
+    case HXU_EV_POINTER_MOVE:
+        if (a->sb_drag_s == s) {
+            if (!(p->buttons & 1)) { a->sb_drag_s = NULL; a->sb_drag = 0; hxu_invalidate(s); return 1; }
+            drag_to(a, r, b, a->sb_drag == 1 ? p->y : p->x);
+            hxu_invalidate(s);
+            return 2;
+        } else {
+            int axis = p->buttons ? 0 : bar_at(r, b, p->x, p->y);
+            int was = a->sb_hot_s == s ? a->sb_hot : 0;
+            if (axis != was) {
+                a->sb_hot_s = axis ? s : NULL;
+                a->sb_hot = axis;
+                hxu_set_cursor(a->ui, axis ? HXU_CURSOR_ARROW : b->cursor);
+                hxu_invalidate(s);
+            }
+            return axis ? 1 : 0;
+        }
+    case HXU_EV_POINTER_UP:
+        if (a->sb_drag_s != s) return 0;
+        a->sb_drag_s = NULL;
+        a->sb_drag = 0;
+        a->sb_hot = bar_at(r, b, p->x, p->y);
+        a->sb_hot_s = a->sb_hot ? s : NULL;
+        if (!a->sb_hot) hxu_set_cursor(a->ui, b->cursor);
+        hxu_invalidate(s);
+        return 1;
+    case HXU_EV_LEAVE:
+        if (a->sb_hot_s == s) { a->sb_hot_s = NULL; a->sb_hot = 0; hxu_invalidate(s); }
+        return 0;
+    }
+    return 0;
 }
 
 /* a pane: a clipping surface with a body that draws and gets the events */
@@ -59,6 +166,8 @@ void tree_refresh(app *a) {
         hxu_invalidate(a->tree_body);
     }
 }
+
+static sbars tree_bars(app *a) { return (sbars){ .y = &a->w->tree_scroll, .h = a->w->nrows * a->row_h + PAD }; }
 
 static void tree_draw(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
@@ -109,7 +218,8 @@ static void tree_draw(hxu_surface *s, hxu_canvas *c) {
         if (n->kind == FILE_TEST)
             hxu_draw_text(c, a->sans, HXU_DP(10), after, base, "test", -1, C_TEST);
     }
-    scrollbar(c, b, a->w->tree_scroll, a->w->nrows * a->row_h + PAD);
+    sbars sb = tree_bars(a);
+    sbars_draw(a, s, c, &sb);
 }
 
 static int tree_row_at(app *a, hxu_unit y) {
@@ -120,6 +230,8 @@ static int tree_row_at(app *a, hxu_unit y) {
 static int tree_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
+    sbars sb = tree_bars(a);
+    if (sbars_on(a, s, e, &sb)) { if (a->tree_hover >= 0) { a->tree_hover = -1; hxu_invalidate(s); } return 1; }
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:
@@ -232,6 +344,8 @@ void out_add(app *a, const char *line) {
     }
 }
 
+static sbars out_bars(app *a) { return (sbars){ .y = &a->w->out_scroll, .h = out_height(a) }; }
+
 static void out_draw(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
     hxu_rect b = hxu_bounds(s);
@@ -251,7 +365,8 @@ static void out_draw(hxu_surface *s, hxu_canvas *c) {
         if (link && i == a->out_hover)
             hxu_line(c, PAD, base + HXU_DP(2), PAD + w, base + HXU_DP(2), HXU_DP(1), HXU_CAP_BUTT, diag_color(o->d.kind));
     }
-    scrollbar(c, b, a->w->out_scroll, out_height(a));
+    sbars sb = out_bars(a);
+    sbars_draw(a, s, c, &sb);
 }
 
 static int out_row_at(app *a, hxu_unit y) {
@@ -262,6 +377,10 @@ static int out_row_at(app *a, hxu_unit y) {
 static int out_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
+    sbars sb = out_bars(a);
+    int took = sbars_on(a, s, e, &sb);
+    if (took == 2) a->w->out_follow = a->w->out_scroll >= out_height(a) - hxu_bounds(s).h - a->row_h;   /* back at the end: follow again */
+    if (took) { if (a->out_hover >= 0) { a->out_hover = -1; hxu_invalidate(s); } return 1; }
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL: {
