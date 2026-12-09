@@ -73,6 +73,34 @@ doc *doc_open(app *a, const char *rel) {
     return d;
 }
 
+void doc_close(app *a, doc *d) {
+    if (ed_modified(&d->ed) && a->close_doc_warned != d) {
+        a->close_doc_warned = d;
+        app_status(a, DIAG_WARNING, "%s isn't saved: Ctrl+S saves it; Ctrl+W again closes it without saving", d->rel);
+        return;
+    }
+    a->close_doc_warned = NULL;
+    lang_closed(a, d);
+    int at = 0;
+    while (at < a->ndocs && a->docs[at] != d) at++;
+    if (at == a->ndocs) return;
+    memmove(a->docs + at, a->docs + at + 1, sizeof *a->docs * (size_t)(a->ndocs - at - 1));
+    a->ndocs--;
+    int was_cur = a->cur == d;
+    char *rel = xstrdup(d->rel);
+    ed_free(&d->ed); free(d->hl); free(d->rel); free(d->abs); free(d);
+    if (was_cur) {
+        a->cur = NULL;
+        a->doc_rel = NULL;
+        free(a->selected);
+        a->selected = NULL;
+        if (a->ndocs) app_open(a, a->docs[a->ndocs - 1]->rel, 0);   /* the one used before it */
+        else { hxu_window_title(a->ui, "hxide"); tree_refresh(a); code_changed(a); }
+    }
+    app_status(a, DIAG_NONE, "closed %s", rel);
+    free(rel);
+}
+
 int doc_save(app *a, doc *d) {
     if (!d->ok) return -1;
     char *path = doc_path(a, d->rel);
@@ -185,7 +213,7 @@ void caret_wake(app *a, uint64_t now) {
         a->blink_due = now + BLINK;
         if (f) hxu_invalidate(f);
     }
-    if (f == a->code_body || f == a->find_box || f == a->repl_box || f == a->watch_box) hxu_wake_at(a->ui, a->blink_due);   /* no blinking unfocused */
+    if (f == a->code_body || f == a->find_box || f == a->repl_box || f == a->watch_box || f == a->dlg_input) hxu_wake_at(a->ui, a->blink_due);   /* no blinking unfocused */
 }
 
 void code_changed(app *a) {

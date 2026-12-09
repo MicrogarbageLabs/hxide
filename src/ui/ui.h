@@ -1,7 +1,8 @@
 /* ui.h -- the hxide window, drawn with hxui.
  *
- *   +---------------------------------------------------------------+
- *   | toolbar: Build Test Clean Debug Over Into Out Stop [debug|release]  |
+ *   +---------------------------------------------------------------------+
+ *   | menu bar: File Edit Build Debug                                     |
+ *   | toolbar: file icons | build icons [debug v] | debug icons           |
  *   +-----------+-------------------------------------+-------------------+
  *   | file tree |  code view                          | debug: watches,   |
  *   |           |                                     | the call stack    |
@@ -29,6 +30,25 @@
 #include <sys/types.h>
 
 typedef struct { char *text; diag d; } out_line;
+
+#define MENUBAR_H HXU_DP(26)
+#define TOOLBAR_H HXU_DP(36)
+#define TOP_H     (MENUBAR_H + TOOLBAR_H)
+
+/* toolbar icons (chrome.c) */
+enum { IC_NONE, IC_NEW, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
+       IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT };
+
+struct app;
+/* a row of a popup menu */
+typedef struct mitem {
+    char       *label;
+    const char *keys;            /* shown on the right; NULL none */
+    int         check;           /* 1 a dot, 0 none, -1 can't be ticked */
+    int         live, sep;       /* can be chosen; a line between groups */
+    void      (*run)(struct app *a, void *arg);
+    void       *arg;
+} mitem;
 
 /* what clangd says about a place in a file */
 typedef struct { int line, col, end_line, end_col, severity; char *msg; } ldiag;   /* severity 1 error .. 4 hint */
@@ -74,9 +94,26 @@ typedef struct app {
     hxu_unit    row_h, ascent, char_w;         /* the mono font's line, baseline and cell */
     hxu_unit    tree_w, out_h, dbg_w;          /* where the splitters are */
 
-    hxu_surface *toolbar, *status, *vsplit, *hsplit, *dsplit;
+    hxu_surface *toolbar, *menubar, *status, *vsplit, *hsplit, *dsplit;
     hxu_surface *tree_pane, *tree_body, *code_pane, *code_body, *out_pane, *out_body;
-    hxu_surface *config_btn;
+    /* the menu bar, toolbar, menus and tooltips (chrome.c) */
+    hxu_surface *cfg_btn, *scrim, *menu_pop, *tip, *menu_prev_focus, *tip_for;
+    hxu_surface *tools[32];
+    int         ntools, nseps, cfg_hover, bar_hover;
+    hxu_unit    seps[8];
+    mitem      *mitems;
+    int         nmitems, menu_sel, menu_bar, menu_open;
+    uint64_t    tip_due;
+    char        tip_text[160];
+
+    /* the dialog box (dialogs.c) */
+    hxu_surface *dlg_scrim, *dlg_box, *dlg_input, *dlg_prev_focus;
+    field       dlg_field;
+    int         dlg_kind, dlg_sel, dlg_top;
+    char        dlg_title[200];
+    void      (*dlg_done)(struct app *a, const char *text);
+    strv        dlg_all;
+    int        *dlg_scores, *shown_files, nshown_files;
 
     /* the file tree */
     fnode      *tree;
@@ -101,6 +138,7 @@ typedef struct app {
     int         find_open, repl_open, find_flags;
     epos        find_from;                     /* where incremental search starts */
     int         close_warned;
+    doc        *close_doc_warned;              /* Ctrl+W on an unsaved file warned once */
 
     /* clangd (lang.c) */
     lsp        *lsp;
@@ -161,6 +199,28 @@ void app_run(app *a, const char *cmd);                  /* build, test or clean 
 void app_stop(app *a);
 void app_status(app *a, int kind, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 void app_toggle_exclude(app *a, const char *rel);
+void app_set_config(app *a, const char *cfg);           /* "debug" or "release" */
+void app_quit(app *a);                                  /* warns once if files aren't saved */
+
+/* chrome.c */
+void chrome_build(app *a);
+void chrome_free(app *a);
+void chrome_refresh(app *a);                            /* buttons enabled or not: draw them again */
+void chrome_tick(app *a, uint64_t now);                 /* the root's "wake": tooltips */
+int  chrome_key(app *a, const hxu_key *k);              /* a shortcut; 1 if it was one */
+void icon_draw(hxu_canvas *c, int icon, hxu_rect r, hxu_color col, hxu_color bg);
+void menu_popup(app *a, hxu_unit gx, hxu_unit gy, const mitem *items, int n);   /* at a point in the window */
+void menu_bar_open(app *a, int i);
+void menu_close(app *a);
+void tip_hide(app *a);
+
+/* dialogs.c */
+void dialog_build(app *a);
+void dialog_free(app *a);
+void dialog_prompt(app *a, const char *title, const char *initial, const char *hint, void (*done)(app *, const char *));
+void dialog_new_file(app *a);
+void dialog_quick_open(app *a);
+int  dialog_open(app *a);
 
 /* debugview.c */
 void dview_init(app *a);
@@ -188,6 +248,7 @@ void code_scroll_to_line(app *a, int line);
 void code_changed(app *a);                              /* after an edit: scroll to the caret, mark modified */
 doc *doc_find(app *a, const char *rel);
 doc *doc_open(app *a, const char *rel);                 /* loaded, or the one already open */
+void doc_close(app *a, doc *d);                         /* warns once if it isn't saved */
 int  doc_save(app *a, doc *d);                          /* 0 ok */
 int  docs_save_all(app *a);                             /* how many were saved; -1 if one failed */
 int  docs_modified(app *a);
@@ -207,6 +268,7 @@ void lang_stop(app *a);
 void lang_opened(app *a, doc *d);                       /* a C/C++ file was opened */
 void lang_edited(app *a, doc *d);                       /* after typing: sync soon */
 void lang_saved(app *a, doc *d);
+void lang_closed(app *a, doc *d);
 void lang_tick(app *a, uint64_t now);                   /* the root's "wake" */
 void lang_typed(app *a, const char *text);              /* after a character went in */
 void lang_after_key(app *a, const hxu_key *k);          /* after an editing key: the popup follows or closes */

@@ -311,7 +311,7 @@ static void notify(void *ctx, int what, const char *text) {
             free(a->sel_path); a->sel_path = NULL;
             app_status(a, DIAG_OK, "debug: running (F6 pauses, Shift+F5 stops)");
         } else app_status(a, DIAG_NONE, "debug: %s", text ? text : "");
-        hxu_invalidate(a->toolbar);
+        chrome_refresh(a);
         hxu_invalidate(a->code_body);
         break;
     case DBG_N_STOPPED: {
@@ -324,7 +324,7 @@ static void notify(void *ctx, int what, const char *text) {
         dnode *f = look < a->dbg.nframes ? a->dbg.frames[look] : NULL;
         app_status(a, DIAG_WARNING, "debug: %s in %s%s%s (F5 continues, F10 over, F11 into, Shift+F11 out)",
                    text ? text : "stopped", f ? f->name : "?", f && *f->value ? ", " : "", f ? f->value : "");
-        hxu_invalidate(a->toolbar);
+        chrome_refresh(a);
         break;
     }
     }
@@ -405,7 +405,7 @@ void debug_built(app *a, int ok) {
         app_status(a, DIAG_ERROR, "debug: %s", err);
     free(adapter);
     free(program);
-    hxu_invalidate(a->toolbar);
+    chrome_refresh(a);
 }
 
 void debug_continue_or_start(app *a) {

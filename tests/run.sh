@@ -35,6 +35,7 @@ sleep 0.01; touch include/greet.h
 out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "1 compiled, 1 up to date"' "a header change rebuilds only its user: $out"
 sed -i 's/^cflags  = -Wall -Wextra/cflags  = -Wall -Wextra -DEXTRA/' hello.hxproj
 out=$("$HX" build 2>&1); check 'echo "$out" | grep -q "2 compiled"' "changed flags rebuild everything: $out"
+out=$("$HX" rebuild 2>&1); check 'echo "$out" | grep -q "2 compiled, 0 up to date" && [ "$(dist/debug/hello)" = "hi 42" ]' "rebuild compiles everything again: $out"
 out=$("$HX" build release 2>&1); check '[ -x dist/release/hello ] && [ -d build/obj/release/src ]' "release goes to its own directories: $out"
 check 'grep -q -- "-O2" build/obj/release/src/main.c.o.cmd 2>/dev/null || grep -q -- "-O2" build/obj/release/src/main.c.cmd' "release uses release flags"
 

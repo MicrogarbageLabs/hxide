@@ -19,6 +19,8 @@ The plan:
 hxide                 # or: hxide ide [release] [--open src/main.c:40]
 ```
 
+- **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build and a debug/release dropdown; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
+- **New file** (Ctrl+N) asks for a path in the project, starting from the folder of the file you're editing. Any extension works, and ending it with `/` makes a folder. **Open** (Ctrl+P or Ctrl+O) narrows the project's files as you type: names that start with what you typed come first, then names and paths that contain it, then paths that have its letters in order. **Close** (Ctrl+W) goes back to the file you had open before; on an unsaved file it warns once.
 - **File tree:** each source file has a box. Unticking it excludes the file and writes the smallest change to the project file: it removes a line that said the opposite, or adds `exclude = path` (or `exclude = !path` inside an excluded folder). Excluded files are struck through, and test files are pink and tagged `test`. Clicking a file opens it.
 - **Editor:** draws only the lines on screen, coloured by a small C/C++ lexer that re-reads only from the first changed line. Click, drag, double-click a word, triple-click or click the gutter for a line, Shift to extend.
   - **Editing:** Enter keeps the indent and opens `{}` onto three lines. Tab and Shift+Tab indent selected lines, using the file's own indent (tabs or 2, 4 or 8 spaces, guessed from the file). Backspace steps back through soft tabs.
@@ -46,7 +48,9 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
 
   | | |
   |---|---|
-  | Ctrl+B, Ctrl+T, Ctrl+R | build, test, switch debug and release |
+  | Ctrl+B, Ctrl+Shift+B, Ctrl+T, Ctrl+R | build, rebuild, test, switch debug and release |
+  | Ctrl+N, Ctrl+P (or Ctrl+O), Ctrl+W | new file, open a file, close it |
+  | Alt+F, Alt+E, Alt+B, Alt+D | the menus |
   | Esc | stop a run, or close the find bar |
   | Ctrl+S, Ctrl+Shift+S | save, save all |
   | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | undo, redo |
@@ -82,6 +86,7 @@ Without clang installed, `HXIDE_CC=gcc HXIDE_CXX=g++` builds the same way.
 hxide init hello            # writes hello.hxproj in this directory
 hxide build                 # debug: dist/debug/hello
 hxide build release         # dist/release/hello
+hxide rebuild               # clean debug, then build it
 hxide test --junit out.xml  # build, run the unit tests, exit 1 if any failed
 hxide files                 # what's built, what's a test, what's excluded
 hxide clean [release]

@@ -19,6 +19,7 @@ static const char *USAGE =
     "  build [debug|release] [-j N] [-v]     compile and link into dist/CONFIG/\n"
     "  test  [debug|release] [-j N] [-v] [--filter TEXT] [--junit FILE]\n"
     "                                        build, then run the unit tests (exit 1 if any fail)\n"
+    "  rebuild [debug|release] [-j N] [-v]   clean that config, then build it\n"
     "  clean [debug|release]                 remove build/ and dist/ (or one config's part)\n"
     "  files                                 list the sources: src, test or excluded\n"
     "  init [NAME]                           write NAME.hxproj here\n"
@@ -112,7 +113,13 @@ int main(int argc, char **argv) {
             rc = remove_tree("build") | remove_tree("dist");
         }
         if (rc) fprintf(stderr, "hxide: couldn't remove everything\n");
-    } else if (!strcmp(cmd, "build") || !strcmp(cmd, "test")) {
+    } else if (!strcmp(cmd, "build") || !strcmp(cmd, "test") || !strcmp(cmd, "rebuild")) {
+        if (!strcmp(cmd, "rebuild")) {                 /* everything of this config, from nothing */
+            char *a = xprintf("build/obj/%s", o.config), *b = xprintf("build/%s", o.config), *c = xprintf("dist/%s", o.config);
+            int bad = remove_tree(a) | remove_tree(b) | remove_tree(c);
+            free(a); free(b); free(c);
+            if (bad) { fprintf(stderr, "hxide: couldn't remove the old build\n"); proj_free(&p); free(junit_abs); return 1; }
+        }
         o.tests = !strcmp(cmd, "test");
         build_result r;
         rc = build(&p, &o, &r);

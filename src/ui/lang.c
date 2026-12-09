@@ -106,6 +106,22 @@ void lang_edited(app *a, doc *d) {
     hxu_wake_at(a->ui, a->sync_due);
 }
 
+static void clear_diags(doc *d);
+
+void lang_closed(app *a, doc *d) {
+    if (a->comp_doc == d) { lang_comp_close(a); a->comp_doc = NULL; }
+    if (a->lsp && d->lsp_open) {
+        buf b = { 0 };
+        buf_add(&b, "{", 1);
+        text_doc(&b, a, d);
+        buf_adds(&b, "}}");
+        lsp_notify(a->lsp, "textDocument/didClose", b.s);
+        buf_free(&b);
+    }
+    d->lsp_open = 0;
+    clear_diags(d);
+}
+
 void lang_saved(app *a, doc *d) {
     if (!a->lsp || !d->lsp_open) return;
     sync_doc(a, d);
