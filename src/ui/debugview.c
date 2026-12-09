@@ -22,8 +22,7 @@ enum { R_HEAD, R_WATCH, R_FRAME, R_VAR, R_ADD, R_NOTE };
 /* ---- rows ---------------------------------------------------------------------------- */
 
 static void add_row(app *a, int kind, int depth, int index, dnode *n) {
-    static int cap;
-    if (a->ndrows == cap || !a->drows) { cap = cap ? cap * 2 : 64; a->drows = xrealloc(a->drows, sizeof *a->drows * (size_t)cap); }
+    if (a->ndrows == a->drows_cap) { a->drows_cap = a->drows_cap ? a->drows_cap * 2 : 64; a->drows = xrealloc(a->drows, sizeof *a->drows * (size_t)a->drows_cap); }
     a->drows[a->ndrows++] = (struct drow){ kind, depth, index, n };
 }
 
@@ -330,6 +329,7 @@ static void notify(void *ctx, int what, const char *text) {
     }
     if (a->dbg_body) hxu_invalidate(a->dbg_body);
     if (a->code_body) hxu_invalidate(a->code_body);
+    if (a->tabs) hxu_invalidate(a->tabs);               /* the arrow on the tab it's stopped in */
 }
 
 /* The breakpoints and watches, kept in .hxide/session between runs; paths in the project are relative. */
@@ -459,6 +459,7 @@ void dview_free(app *a) {
     dbg_free(&a->dbg);
     free(a->drows);
     a->drows = NULL;
+    a->drows_cap = 0;
     free(a->exec_path); free(a->sel_path);
     buf_free(&a->prog_out);
     ed_free(&a->watch.ed);

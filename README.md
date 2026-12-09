@@ -23,6 +23,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
 - **Open File** (Ctrl+O) is a file browser: a path you can type, with the folder it names listed below and narrowed to what starts with what you've typed after the last slash. Folders come first and hidden files show when you type a dot. Up and Down pick, Tab completes, and Enter or a click opens a folder or the file. Backspace past a slash goes up a folder, and Project, Home and / jump. `~` is your home folder. Files outside the project open too.
 - **New File** (Ctrl+N) and **New Folder** (Ctrl+Shift+N) use the same browser, starting in the folder of the file you're editing: go to the folder, type the name (any extension), and press Enter. A new file opens straight away.
 - **The trash:** Shift+Delete on a row, or the bin that shows when you hover one, asks first, then moves it to the desktop's trash (`~/.local/share/Trash`, as file managers use, so it can be restored from there). A folder goes with everything in it, and nothing is deleted outright. File > Move File to Trash does the same for the file you're editing. Open files inside it are closed, and if one isn't saved, nothing is moved.
+- **Tabs:** each open file has a tab above the editor, in the order they were opened. Drag a tab to move it and scroll the row with the wheel. A tab shows the file's name (with its folder when two open files share a name), a dot while it's unsaved, and an x on hover. A yellow arrow means the debugger is stopped in that file. Middle-click or the x closes it, and right-click has Close Others, Close All, and copying the path. Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PageDown and Ctrl+PageUp) go to the next and previous tab. Closing the file you're looking at goes back to the one you used before it, and Close All leaves unsaved files open.
 - **Go to File** (Ctrl+P) narrows the project's files as you type: names that start with what you typed come first, then names and paths that contain it, then paths that have its letters in order. **Close** (Ctrl+W) goes back to the file you had open before; on an unsaved file it warns once.
 - **File tree:** each source file has a box. Unticking it excludes the file and writes the smallest change to the project file: it removes a line that said the opposite, or adds `exclude = path` (or `exclude = !path` inside an excluded folder). Excluded files are struck through, and test files are pink and tagged `test`. Clicking a file opens it.
 - **Editor:** draws only the lines on screen, coloured by a small C/C++ lexer that re-reads only from the first changed line. Click, drag, double-click a word, triple-click or click the gutter for a line, Shift to extend.
@@ -53,7 +54,8 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   |---|---|
   | Ctrl+B, Ctrl+Shift+B, Ctrl+T, Ctrl+R | build, rebuild, test, switch debug and release |
   | Ctrl+N, Ctrl+Shift+N | new file, new folder |
-  | Ctrl+O, Ctrl+P, Ctrl+W | open a file, go to a file in the project, close the file |
+  | Ctrl+O, Ctrl+P, Ctrl+W, Ctrl+Shift+W | open a file, go to a file in the project, close the file, close all |
+  | Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+PageDown, Ctrl+PageUp) | the next and previous tab |
   | Alt+F, Alt+E, Alt+B, Alt+D | the menus |
   | Esc | stop a run, or close the find bar |
   | Ctrl+S, Ctrl+Shift+S | save, save all |

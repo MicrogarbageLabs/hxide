@@ -94,9 +94,12 @@ void doc_close(app *a, doc *d) {
         a->doc_rel = NULL;
         free(a->selected);
         a->selected = NULL;
-        if (a->ndocs) app_open(a, a->docs[a->ndocs - 1]->rel, 0);   /* the one used before it */
+        doc *back = NULL;                               /* the one used before it */
+        for (int i = 0; i < a->ndocs; i++) if (!back || a->docs[i]->used > back->used) back = a->docs[i];
+        if (back) app_open(a, back->rel, 0);
         else { hxu_window_title(a->ui, "hxide"); tree_refresh(a); code_changed(a); }
     }
+    if (a->tabs) hxu_invalidate(a->tabs);
     app_status(a, DIAG_NONE, "closed %s", rel);
     free(rel);
 }
@@ -229,14 +232,15 @@ void code_changed(app *a) {
     hxu_invalidate(a->code_body);
     hxu_invalidate(a->status);
     if (a->tree_body) hxu_invalidate(a->tree_body);
-    static int was;                                   /* the title says when there's something unsaved */
+    int was = a->title_unsaved;                       /* the title says when there's something unsaved */
     int now = a->cur && ed_modified(&a->cur->ed);
     if (now != was && a->cur) {
         char *t = xprintf("%s%s - %s - hxide", now ? "* " : "", a->cur->rel, a->proj.name);
         hxu_window_title(a->ui, t);
         free(t);
     }
-    was = now;
+    a->title_unsaved = now;
+    if (a->tabs) hxu_invalidate(a->tabs);
 }
 
 void code_caret_xy(app *a, hxu_unit *x, hxu_unit *y) {
@@ -448,10 +452,10 @@ static int code_key(app *a, const hxu_key *k) {
     case HXU_KEY_DOWN:
         if (ctrl) { d->y += a->row_h; clamp_view(a); hxu_invalidate(a->code_body); return 2; }
         ed_move(e, M_DOWN, shift); return 1;
-    case HXU_KEY_PAGE_UP: ed_move_lines(e, -page, shift); d->y -= page * a->row_h; return 1;
-    case HXU_KEY_PAGE_DOWN: ed_move_lines(e, page, shift); d->y += page * a->row_h; return 1;
+    case HXU_KEY_PAGE_UP: if (ctrl) return 0; ed_move_lines(e, -page, shift); d->y -= page * a->row_h; return 1;   /* Ctrl: tabs */
+    case HXU_KEY_PAGE_DOWN: if (ctrl) return 0; ed_move_lines(e, page, shift); d->y += page * a->row_h; return 1;
     case HXU_KEY_ENTER: ed_newline(e); return 1;
-    case HXU_KEY_TAB: ed_tab(e, shift); return 1;
+    case HXU_KEY_TAB: if (ctrl) return 0; ed_tab(e, shift); return 1;
     }
     if (!ctrl) return 0;
     switch (k->key) {
@@ -735,8 +739,8 @@ static int repl_key(app *a, field *f, const hxu_key *k) {
 static void place_bar(app *a) {
     hxu_unit h = !a->find_open ? 0 : a->repl_open ? BAR_H * 2 : BAR_H;
     hxu_set_flags(a->find_bar, a->find_open ? 0 : HXU_HIDDEN, a->find_open ? HXU_HIDDEN : 0);
-    hxu_set_anchor(a->find_bar, (hxu_anchor){ 0, 0, 65536, 0 }, 0, 0, 0, h);
-    hxu_set_anchor(a->code_body, HXU_STRETCH, 0, h, 0, 0);
+    hxu_set_anchor(a->find_bar, (hxu_anchor){ 0, 0, 65536, 0 }, 0, TABS_H, 0, TABS_H + h);
+    hxu_set_anchor(a->code_body, HXU_STRETCH, 0, TABS_H + h, 0, 0);
     hxu_set_flags(a->repl_box, a->repl_open ? 0 : HXU_HIDDEN, a->repl_open ? HXU_HIDDEN : 0);
 }
 
@@ -849,6 +853,7 @@ void code_build(app *a, hxu_surface *pane) {
         .b = BAR_H, .flags = HXU_HIDDEN, .draw = bar_draw, .user = a });
     a->find_box = field_new(a, &a->find, a->find_bar, "what", 0, "Find (Enter, Shift+Enter; Alt+C case, Alt+W word)", find_changed, find_key);
     a->repl_box = field_new(a, &a->repl, a->find_bar, "with", BAR_H, "Replace with", NULL, repl_key);
+    tabs_build(a, pane);
     place_bar(a);
     lang_build_popup(a);
 }

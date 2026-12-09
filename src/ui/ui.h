@@ -34,6 +34,7 @@ typedef struct { char *text; diag d; } out_line;
 #define MENUBAR_H HXU_DP(26)
 #define TOOLBAR_H HXU_DP(36)
 #define TOP_H     (MENUBAR_H + TOOLBAR_H)
+#define TABS_H    HXU_DP(32)
 
 /* toolbar icons (chrome.c) */
 enum { IC_NONE, IC_NEW, IC_NEW_DIR, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
@@ -69,7 +70,8 @@ typedef struct {
     int      hl_cap, hl_valid;   /* hl[0..hl_valid] are right */
     hxu_unit y, x;               /* scrolled by */
     int      mark_line;          /* 1-based, 0 none: the line jumped to */
-    int      bp_n, bp_caret;     /* lines and caret line when last seen: breakpoints move with edits */
+    int      bp_n, bp_caret;
+    uint64_t used;               /* when it was last shown: closing goes back to the one before */     /* lines and caret line when last seen: breakpoints move with edits */
     int64_t  mtime;              /* on disk when loaded or saved */
     int      lsp_open;           /* clangd has it */
     uint64_t lsp_version;        /* the editor version clangd has */
@@ -122,6 +124,12 @@ typedef struct app {
     doc       **docs;
     int         ndocs;
     doc        *cur;                           /* the one shown; NULL before any */
+    uint64_t    use_clock;
+    int         title_unsaved;                 /* the title says "*" */
+    /* the tabs (tabs.c): a->docs in their order */
+    hxu_surface *tabs;
+    hxu_unit    tab_scroll;
+    int         tab_hover, tab_hover_close, tab_drag;
     char       *doc_rel;                       /* cur->rel, or NULL */
     int         caret_on;
     uint64_t    blink_due;                     /* hxu_time_us of the next blink */
@@ -158,7 +166,7 @@ typedef struct app {
     field       watch;
     int         watch_editing;
     struct drow { int kind, depth, index; dnode *n; } *drows;
-    int         ndrows, dbg_hover;
+    int         ndrows, drows_cap, dbg_hover;
     hxu_unit    dbg_scroll;
     char       *exec_path, *sel_path;          /* real paths of the top frame and the one looked at */
     int         exec_line, sel_line;
@@ -235,6 +243,12 @@ void debug_toggle_bp(app *a);                           /* F9 at the caret */
 void debug_add_watch_at_caret(app *a);                  /* Shift+F9 */
 int  debug_busy(app *a);                                /* for screenshots: waiting on the debugger */
 char *doc_real_path(app *a, const char *rel);
+
+/* tabs.c */
+void tabs_build(app *a, hxu_surface *pane);
+void tabs_reveal(app *a);                               /* the shown file's tab in view, drawn again */
+void tabs_step(app *a, int dir);                        /* the next (1) or previous (-1) tab */
+void tabs_close_all(app *a);                            /* unsaved ones stay */
 
 /* views.c */
 void tree_build(app *a, hxu_surface *pane);

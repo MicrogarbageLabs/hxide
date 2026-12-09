@@ -154,8 +154,7 @@ void app_open(app *a, const char *rel, int line) {
     size_t rn = strlen(a->proj.root);
     if (rel[0] == '/' && !strncmp(rel, a->proj.root, rn) && rel[rn] == '/') rel += rn + 1;
     doc *d = doc_open(a, rel);
-    for (int i = 0; i < a->ndocs - 1; i++)                /* the most recently shown last */
-        if (a->docs[i] == d) { memmove(a->docs + i, a->docs + i + 1, sizeof *a->docs * (size_t)(a->ndocs - i - 1)); a->docs[a->ndocs - 1] = d; break; }
+    d->used = ++a->use_clock;
     a->cur = d;
     a->doc_rel = d->rel;
     free(a->selected);
@@ -170,6 +169,7 @@ void app_open(app *a, const char *rel, int line) {
     }
     hxu_focus(a->code_body);
     code_changed(a);
+    tabs_reveal(a);
     char *title = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", rel, a->proj.name);
     hxu_window_title(a->ui, title);
     free(title);

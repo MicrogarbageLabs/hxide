@@ -193,6 +193,9 @@ static void do_save_all(app *a) {
     code_changed(a);
 }
 static void do_close(app *a) { if (a->cur) doc_close(a, a->cur); }
+static void do_next_tab(app *a) { tabs_step(a, 1); }
+static void do_prev_tab(app *a) { tabs_step(a, -1); }
+static int many_open(app *a) { return a->ndocs > 1; }
 static void do_undo(app *a) { send_key(a, 'z', HXU_MOD_CTRL); }
 static void do_redo(app *a) { send_key(a, 'y', HXU_MOD_CTRL); }
 static void do_cut(app *a) { send_key(a, 'x', HXU_MOD_CTRL); }
@@ -260,6 +263,11 @@ static const cmd CMDS[] = {
     { "save", "Save", "Ctrl+S", IC_SAVE, BIND, 's', C, do_save, has_changes, NULL, NULL },
     { "save_all", "Save All", "Ctrl+Shift+S", IC_SAVE_ALL, BIND, 's', C | S, do_save_all, any_changes, NULL, NULL },
     { "close", "Close File", "Ctrl+W", IC_CLOSE, BIND, 'w', C, do_close, is_open, NULL, NULL },
+    { "close_all", "Close All Files", "Ctrl+Shift+W", 0, BIND, 'w', C | S, tabs_close_all, is_open, NULL, NULL },
+    { "next_tab", "Next Tab", "Ctrl+Tab", 0, BIND, HXU_KEY_TAB, C, do_next_tab, many_open, NULL, NULL },
+    { "prev_tab", "Previous Tab", "Ctrl+Shift+Tab", 0, BIND, HXU_KEY_TAB, C | S, do_prev_tab, many_open, NULL, NULL },
+    { "next_tab2", NULL, NULL, 0, BIND, HXU_KEY_PAGE_DOWN, C, do_next_tab, many_open, NULL, NULL },
+    { "prev_tab2", NULL, NULL, 0, BIND, HXU_KEY_PAGE_UP, C, do_prev_tab, many_open, NULL, NULL },
     { "trash", "Move File to Trash...", NULL, 0, NOBIND, 0, 0, dialog_trash_file, has_doc, NULL, NULL },
     { "quit", "Quit", "Ctrl+Q", 0, BIND, 'q', C, app_quit, NULL, NULL, NULL },
 
@@ -334,7 +342,7 @@ int chrome_key(app *a, const hxu_key *k) {
 static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 #define NBAR 4
 static const char *const MENUS[NBAR][24] = {
-    { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "close", "trash", "-", "quit", NULL },
+    { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
     { "build", "rebuild", "clean", "-", "test", "-", "stop_build", "-", "cfg_debug", "cfg_release", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
