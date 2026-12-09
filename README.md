@@ -5,13 +5,13 @@ A small IDE and debugger for C, C++ and Rust on Linux, drawn with [hxui](../hxui
 The plan:
 - **A project is a folder.** The root is the directory the project file is in. Every source file under it is built unless it's marked excluded, so there's no file list to maintain.
 - **Clang builds**, debug and release. Objects go to `build/`, and what you ship goes to `dist/`, so the source tree stays clean.
-- **A debugger that shows the whole stack:** line stepping, breakpoints, watches, and a deep call stack where each frame expands to its locals. A pointer passed down shows the caller's variable changing too. It will speak the Debug Adapter Protocol through `lldb-dap`, so it reads the DWARF that clang and rustc produce. The same protocol later reaches microcontrollers over SWD through `probe-rs`, starting with the RP2040.
+- **A debugger that shows the whole stack:** line stepping, breakpoints, watches, and a deep call stack where each frame expands to its locals. A pointer passed down shows the caller's variable changing too. It speaks the Debug Adapter Protocol through `lldb-dap`, so it reads the DWARF that clang and rustc produce. The same protocol later reaches microcontrollers over SWD through `probe-rs`, starting with the RP2040.
 - **A lean editor:** a file tree, project-wide search, and unit-test results in the IDE.
 - **Everything from the command line too**, so CI runs exactly what the IDE runs.
 
 ## Status
 
-**Milestones 1 and 2 work, and most of 3.** The build and test command line works. So does the window: a file tree with include boxes, an editor with C/C++ colours, find and replace, project-wide search, and build and test output with clickable errors. clangd completion and the debugger come next (see the roadmap below).
+**Milestones 1, 2 and 4 work, and most of 3.** The build and test command line works. So does the window: a file tree with include boxes, an editor with C/C++ colours, clangd completion, find and replace, project-wide search, build and test output with clickable errors, and a debugger. Rust comes next (see the roadmap below).
 
 ## The window
 
@@ -33,6 +33,14 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   - **Go to definition:** F12 or Ctrl+click goes there, even into system headers, and Alt+Left goes back.
   - **Diagnostics:** clangd's warnings and errors are wavy lines with a dot in the gutter. The message for the caret's line shows in the status bar.
   - **Sync:** edits are sent 300 ms after you stop typing, and straight away before a request.
+- **Debugger:** F5 builds and runs the program under `lldb-dap` (found by itself, or set with `HXIDE_LLDB_DAP`), with `args =` from the project file. Its log is `build/lldb-dap.log`.
+  - **Breakpoints:** click the column left of the line numbers, or press F9. They're kept while you edit, moving with their lines, and between runs in `.hxide/session`. While debugging, a hollow circle is one the debugger couldn't place yet.
+  - **Stepping:** F5 continues, F10 steps over, F11 steps in, and Shift+F11 steps out. F6 pauses and Shift+F5 stops. The toolbar has the same buttons. The line it's stopped on is yellow with an arrow.
+  - **The call stack** fills the pane on the right, every frame down to `_start`. The top frame is open, showing its locals. Open any other frame to see its locals too, and open a pointer or struct to see what's in it. Structs and arrays show a preview such as `{x=5, y=7}`. What you open stays open across steps.
+  - **Changed values are orange:** after a step, every value that differs from the last stop is marked, in every open frame. A pointer passed down shows the caller's variable changing.
+  - **Clicking a frame** shows its line in green and evaluates the watches there. Stopped inside libc, the first frame with source is chosen.
+  - **Watches:** click "+ add a watch", or Shift+F9 for the selection or the name at the caret (`p->next.x` included). The x on a watch removes it, and watches are kept in `.hxide/session`.
+  - **Output:** what the program prints goes to the output pane, followed by its exit code.
 - **Project search:** Ctrl+Shift+F searches every file in the project, using what's being edited for open files. It searches for the find field's text, or the word at the caret. Results go to the output pane and are clickable.
 - **Keys:**
 
@@ -47,9 +55,12 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   | Ctrl+Left and Right, Ctrl+Backspace and Delete | by words |
   | Ctrl+Up and Down | scroll without moving the caret |
   | F4 or F8 | the next error |
+  | F5, Shift+F5, F6 | debug or continue, stop debugging, pause |
+  | F9, Shift+F9 | breakpoint, watch the name at the caret |
+  | F10, F11, Shift+F11 | step over, in, out |
   | Ctrl+Q | quit |
 - **Splitters** drag, and the cursor shows which way.
-- **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. That's how the window gets checked.
+- **Scripting:** `--replay FILE` plays an hxui recording (clicks and keys aimed at surfaces by name), and `--screenshot FILE.ppm` saves the window once everything is idle and quits. `--break FILE:LINE`, `--watch EXPR` and `--run debug` set up a debugging session. That's how the window gets checked.
 
 ## Building hxide
 
@@ -57,7 +68,7 @@ hxui is a sibling checkout, as hxui does with hxmix:
 
 ```sh
 ls ..                               # hxide  hxui
-sudo apt install clang lld lldb     # clang to build projects; lldb-dap later, for debugging
+sudo apt install clang lld lldb     # clang builds projects, lldb's lldb-dap debugs them
 make                                # bootstraps build/boot/hxide with the system's cc (HXUI=../hxui)
 build/boot/hxide build              # from then on hxide builds itself (dist/debug/hxide)
 make test                           # its unit tests, then the end-to-end checks
@@ -95,6 +106,7 @@ exclude = third_party/**   # gitignore-style; later lines win
 exclude = !third_party/keep.c
 test    = tests/**         # test-only sources (default: tests/ and test/)
 source  = ../lib/x.c       # a file from outside the folder, built in too (objects in build/obj/<config>/ext/)
+args    = --verbose in.txt # the program's arguments when it's debugged
 
 [debug]                    # added on top for this config (default -O0 -g3)
 cflags  = -O0 -g3 -fsanitize=address
@@ -117,6 +129,7 @@ build/<config>/<name>-tests          the test binary
 build/<config>/test-results.jsonl    the last run's results
 build/compile_commands.json          for clangd and the editor
 dist/<config>/<name>                 the program, lib<name>.a or lib<name>.so
+.hxide/session                       the window's breakpoints and watches
 ```
 
 An object is rebuilt when its source or a header it read is newer, or when its command changed (flags, compiler or config). Compiles run in parallel, and each one's output is printed whole when it finishes, so messages don't interleave.
@@ -157,6 +170,7 @@ TEST(adds) {
 | `tests/hilite_test.c` (4 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines |
 | `tests/json_test.c` (4 tests) | the JSON clangd sends: nested lookups, escapes and surrogate pairs, broken input refused, too-deep input refused without a stack overflow, strings written and read back |
 | `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
+| `tests/debug_test.c` (3 tests) | a session with the real `lldb-dap` (skipped without it or clang) on a program built for the test: a breakpoint verified and hit with its arguments passed, the frames' names, lines and files, locals of the top frame and of a caller opened, a step showing the caller's `count` change through a pointer and marked, what stays open across steps, a struct seen through a pointer changing, watches evaluated in a chosen frame, the program's output and exit code. Also an adapter that isn't there, and breakpoints moving with edited lines |
 | `tests/model_test.c` (4 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
 | `tests/run.sh` (34 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler |
 
@@ -165,6 +179,6 @@ TEST(adds) {
 1. ~~**Build and test from the command line.**~~
 2. ~~**The window:** a file tree that marks files included or excluded, build output with clickable errors, and a read-only code view.~~
 3. **Editing.** ~~Editing, undo, find and replace, project search, C/C++ colours, clangd completion, go to definition and diagnostics.~~ Still to come: hover info and signature help, replacing across the project, and tree-sitter in place of the lexer.
-4. **Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.
+4. ~~**Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.~~ Still to come: conditional breakpoints, values on hover, editing a value, and threads other than the one that stopped.
 5. **Rust:** `cargo` builds, and the same debugger.
 6. **Microcontrollers:** RP2040 over SWD through `probe-rs`'s DAP server, then more targets.

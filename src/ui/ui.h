@@ -1,13 +1,13 @@
 /* ui.h -- the hxide window, drawn with hxui.
  *
  *   +---------------------------------------------------------------+
- *   | toolbar: Build  Test  Clean  Stop   [debug|release]           |
- *   +-----------+---------------------------------------------------+
- *   | file tree |  code view (read-only for now)                    |
- *   |           |                                                   |
- *   |           +---------------------------------------------------+
- *   |           |  output: build and test, errors clickable         |
- *   +-----------+---------------------------------------------------+
+ *   | toolbar: Build Test Clean Debug Over Into Out Stop [debug|release]  |
+ *   +-----------+-------------------------------------+-------------------+
+ *   | file tree |  code view                          | debug: watches,   |
+ *   |           |                                     | the call stack    |
+ *   |           +-------------------------------------+ and each frame's  |
+ *   |           |  output: build, test, the program   | locals            |
+ *   +-----------+-------------------------------------+-------------------+
  *   | status                                                        |
  *   +---------------------------------------------------------------+
  *
@@ -18,6 +18,7 @@
 #ifndef HXIDE_UI_H
 #define HXIDE_UI_H
 
+#include "debug.h"
 #include "edit.h"
 #include "hxui.h"
 #include "lsp.h"
@@ -38,6 +39,7 @@ typedef struct { char *label, *insert, *detail, *filter, *sort; int kind, has_ra
 /* an open file: kept while hxide runs, so switching files keeps unsaved edits */
 typedef struct {
     char    *rel;
+    char    *abs;                /* the real path: what the debugger calls it */
     editor   ed;
     int      ok;                 /* loaded as text */
     int      lang;               /* LANG_* for colours */
@@ -45,6 +47,7 @@ typedef struct {
     int      hl_cap, hl_valid;   /* hl[0..hl_valid] are right */
     hxu_unit y, x;               /* scrolled by */
     int      mark_line;          /* 1-based, 0 none: the line jumped to */
+    int      bp_n, bp_caret;     /* lines and caret line when last seen: breakpoints move with edits */
     int64_t  mtime;              /* on disk when loaded or saved */
     int      lsp_open;           /* clangd has it */
     uint64_t lsp_version;        /* the editor version clangd has */
@@ -69,9 +72,9 @@ typedef struct app {
     char       *mono_ttf, *sans_ttf;           /* the fonts' bytes, kept while they're used */
     hxu_unit    fs;                            /* text size */
     hxu_unit    row_h, ascent, char_w;         /* the mono font's line, baseline and cell */
-    hxu_unit    tree_w, out_h;                 /* where the splitters are */
+    hxu_unit    tree_w, out_h, dbg_w;          /* where the splitters are */
 
-    hxu_surface *toolbar, *status, *vsplit, *hsplit;
+    hxu_surface *toolbar, *status, *vsplit, *hsplit, *dsplit;
     hxu_surface *tree_pane, *tree_body, *code_pane, *code_body, *out_pane, *out_body;
     hxu_surface *config_btn;
 
@@ -113,6 +116,20 @@ typedef struct app {
     struct { char *rel; epos at; } back[32];   /* where F12 came from: Alt+Left goes back */
     int         nback;
 
+    /* the debugger (debugview.c) */
+    dbg         dbg;
+    int         dbg_posted;                    /* a pump is on its way to the UI thread (atomic) */
+    int         dbg_shown, debug_after_build;
+    hxu_surface *dbg_pane, *dbg_body, *watch_box;
+    field       watch;
+    int         watch_editing;
+    struct drow { int kind, depth, index; dnode *n; } *drows;
+    int         ndrows, dbg_hover;
+    hxu_unit    dbg_scroll;
+    char       *exec_path, *sel_path;          /* real paths of the top frame and the one looked at */
+    int         exec_line, sel_line;
+    buf         prog_out;                      /* the program's unfinished last line */
+
     /* the output */
     out_line   *out;
     int         nout, capout, out_hover, out_follow;
@@ -145,6 +162,18 @@ void app_stop(app *a);
 void app_status(app *a, int kind, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 void app_toggle_exclude(app *a, const char *rel);
 
+/* debugview.c */
+void dview_init(app *a);
+void dview_build(app *a, hxu_surface *pane);
+void dview_free(app *a);
+void debug_start(app *a);                               /* F5: build, then run it under the debugger */
+void debug_built(app *a, int ok);                       /* the build debug_start asked for ended */
+void debug_continue_or_start(app *a);
+void debug_toggle_bp(app *a);                           /* F9 at the caret */
+void debug_add_watch_at_caret(app *a);                  /* Shift+F9 */
+int  debug_busy(app *a);                                /* for screenshots: waiting on the debugger */
+char *doc_real_path(app *a, const char *rel);
+
 /* views.c */
 void tree_build(app *a, hxu_surface *pane);
 void tree_refresh(app *a);                              /* rows again after expanding, rescans */
@@ -169,6 +198,8 @@ void project_search(app *a);
 void caret_wake(app *a, uint64_t now);                  /* the root's "wake" */
 void caret_kick(app *a);                                /* shown now, blinking from now */
 void code_caret_xy(app *a, hxu_unit *x, hxu_unit *y);   /* the caret's bottom left, in the code pane */
+hxu_surface *field_new(app *a, field *f, hxu_surface *parent, const char *name, hxu_unit top, const char *hint,
+                       void (*changed)(app *, field *), int (*key)(app *, field *, const hxu_key *));
 
 /* lang.c: clangd */
 void lang_start(app *a);
@@ -193,7 +224,8 @@ enum {
     C_BG = 0xFF1E1F22u, C_PANEL = 0xFF2B2D30u, C_TEXT = 0xFFDFE1E5u, C_DIM = 0xFF8C8F94u,
     C_FAINT = 0xFF5A5D63u, C_ACCENT = 0xFF3574F0u, C_ERROR = 0xFFF75464u, C_WARN = 0xFFE5C07Bu,
     C_OK = 0xFF5FB865u, C_SEL = 0xFF2E436Eu, C_HOVER = 0xFF35373Bu, C_MARK = 0xFF3B3A26u,
-    C_LINE = 0xFF393B40u, C_TEST = 0xFFC77DBBu
+    C_LINE = 0xFF393B40u, C_TEST = 0xFFC77DBBu, C_EXEC = 0xFF45441Eu, C_FRAME = 0xFF243A2Cu,
+    C_BREAK = 0xFFE5484Du, C_CHANGED = 0xFFF0A35Eu
 };
 hxu_unit text_width(hxu_font *f, hxu_unit size, const char *s);
 hxu_color diag_color(int kind);

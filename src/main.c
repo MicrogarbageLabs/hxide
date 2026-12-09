@@ -14,7 +14,8 @@
 static const char *USAGE =
     "usage: hxide [-p PROJECT] COMMAND [options]\n"
     "\n"
-    "  ide [debug|release] [--open FILE[:LINE]]   open the window (also with no command)\n"
+    "  ide [debug|release] [--open FILE[:LINE]] [--break FILE:LINE] [--watch EXPR] [--run build|test|debug]\n"
+    "                                        open the window (also with no command)\n"
     "  build [debug|release] [-j N] [-v]     compile and link into dist/CONFIG/\n"
     "  test  [debug|release] [-j N] [-v] [--filter TEXT] [--junit FILE]\n"
     "                                        build, then run the unit tests (exit 1 if any fail)\n"

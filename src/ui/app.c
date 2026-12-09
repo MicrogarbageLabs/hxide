@@ -89,18 +89,24 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
 
 /* ---- toolbar buttons -------------------------------------------------------------------- */
 
-typedef struct { app *a; const char *label; void (*act)(app *); int hover, down; } button;
+typedef struct button {
+    app        *a;
+    const char *label, *alt;                             /* alt: the widest it says, for its size */
+    void      (*act)(app *);
+    int       (*live)(app *);                            /* can be pressed now */
+    const char *(*says)(app *);                          /* what it says now; NULL: label */
+    int         hover, down;
+} button;
 
 static void btn_draw(hxu_surface *s, hxu_canvas *c) {
     button *b = hxu_user(s);
     app *a = b->a;
     hxu_rect r = hxu_bounds(s);
-    int busy = a->running && b->label[0] != 'S';         /* Stop is the one live while busy */
-    int dim = busy || (b->label[0] == 'S' && !a->running);
+    int dim = b->live && !b->live(a);
     hxu_color bg = b->down ? C_SEL : b->hover && !dim ? C_HOVER : C_PANEL;
     if (b->act == NULL) bg = C_BG;                       /* the config switch */
     hxu_fill(c, r, HXU_DP(5), bg);
-    const char *label = b->act ? b->label : a->config;
+    const char *label = !b->act ? a->config : b->says ? b->says(a) : b->label;
     hxu_unit w = text_width(a->sans, a->fs, label);
     hxu_draw_text(c, a->sans, a->fs, (r.w - w) / 2, (r.h + a->ascent) / 2 - HXU_DP(1), label, -1,
                   dim ? C_FAINT : b->act ? C_TEXT : C_ACCENT);
@@ -125,7 +131,8 @@ static int btn_on(hxu_surface *s, hxu_event *e) {
         int inside = p->x >= 0 && p->y >= 0 && p->x < r.w && p->y < r.h;
         b->down = 0;
         hxu_invalidate(s);
-        if (inside) { if (b->act) b->act(b->a); else toggle_config(b->a); }
+        if (inside && (!b->live || b->live(b->a))) { if (b->act) b->act(b->a); else toggle_config(b->a); }
+        hxu_invalidate(b->a->toolbar);
         return 1;
     }
     }
@@ -135,10 +142,23 @@ static int btn_on(hxu_surface *s, hxu_event *e) {
 static void act_build(app *a) { app_run(a, "build"); }
 static void act_test(app *a) { app_run(a, "test"); }
 static void act_clean(app *a) { app_run(a, "clean"); }
+static void act_over(app *a) { dbg_next(&a->dbg); }
+static void act_into(app *a) { dbg_step_in(&a->dbg); }
+static void act_out(app *a) { dbg_step_out(&a->dbg); }
+static void act_stop(app *a) { if (a->running) app_stop(a); else dbg_stop(&a->dbg); }
+static int idle(app *a) { return !a->running; }
+static int can_debug(app *a) { return a->dbg.state == DBG_STOPPED || (!a->running && a->dbg.state == DBG_OFF); }
+static int stopped(app *a) { return a->dbg.state == DBG_STOPPED; }
+static int stoppable(app *a) { return a->running || a->dbg.state != DBG_OFF; }
+static const char *debug_says(app *a) { return a->dbg.state == DBG_STOPPED ? "Continue" : "Debug"; }
 
 static button buttons[] = {
-    { NULL, "Build", act_build, 0, 0 }, { NULL, "Test", act_test, 0, 0 }, { NULL, "Clean", act_clean, 0, 0 },
-    { NULL, "Stop", app_stop, 0, 0 }, { NULL, "config", NULL, 0, 0 },
+    { NULL, "Build", NULL, act_build, idle, NULL, 0, 0 }, { NULL, "Test", NULL, act_test, idle, NULL, 0, 0 },
+    { NULL, "Clean", NULL, act_clean, idle, NULL, 0, 0 },
+    { NULL, "Debug", "Continue", debug_continue_or_start, can_debug, debug_says, 0, 0 },
+    { NULL, "Over", NULL, act_over, stopped, NULL, 0, 0 }, { NULL, "Into", NULL, act_into, stopped, NULL, 0, 0 },
+    { NULL, "Out", NULL, act_out, stopped, NULL, 0, 0 },
+    { NULL, "Stop", NULL, act_stop, stoppable, NULL, 0, 0 }, { NULL, "config", "release", NULL, NULL, NULL, 0, 0 },
 };
 
 static void bar_draw(hxu_surface *s, hxu_canvas *c) {
@@ -157,8 +177,8 @@ static void toolbar(app *a) {
     for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
         button *b = &buttons[i];
         b->a = a;
-        hxu_unit w = (b->act ? text_width(a->sans, a->fs, b->label) : text_width(a->sans, a->fs, "release")) + HXU_DP(24);
-        if (!b->act) x += HXU_DP(12);
+        hxu_unit w = text_width(a->sans, a->fs, b->alt ? b->alt : b->label) + HXU_DP(24);
+        if (!b->act || b->act == debug_continue_or_start) x += HXU_DP(12);   /* in groups */
         hxu_surface *s = hxu_surface_new(a->toolbar, &(hxu_surface_desc){ .name = b->label,
             .anchor = HXU_PIN(0, 0), .l = x, .t = HXU_DP(6), .r = x + w, .b = TOOLBAR_H - HXU_DP(7),
             .draw = btn_draw, .on = btn_on, .user = b });
@@ -179,7 +199,7 @@ static void split_draw(hxu_surface *s, hxu_canvas *c) {
 static int split_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
-    int vertical = s == a->vsplit;
+    int vertical = s == a->vsplit || s == a->dsplit;
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_ENTER: hxu_set_cursor(a->ui, vertical ? HXU_CURSOR_RESIZE_H : HXU_CURSOR_RESIZE_V); return 1;
@@ -188,10 +208,14 @@ static int split_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_POINTER_MOVE: {
         if (!(p->buttons & 1)) return 1;
         hxu_rect root = hxu_bounds(hxu_root(a->ui));
-        if (vertical) {
+        if (s == a->dsplit) {
+            a->dbg_w = root.w - p->gx - SPLIT / 2;
+            if (a->dbg_w < HXU_DP(160)) a->dbg_w = HXU_DP(160);
+            if (a->dbg_w > root.w - a->tree_w - HXU_DP(200)) a->dbg_w = root.w - a->tree_w - HXU_DP(200);
+        } else if (vertical) {
             a->tree_w = p->gx - SPLIT / 2;
             if (a->tree_w < HXU_DP(120)) a->tree_w = HXU_DP(120);
-            if (a->tree_w > root.w - HXU_DP(200)) a->tree_w = root.w - HXU_DP(200);
+            if (a->tree_w > root.w - HXU_DP(200) - (a->dbg_shown ? a->dbg_w : 0)) a->tree_w = root.w - HXU_DP(200) - (a->dbg_shown ? a->dbg_w : 0);
         } else {
             a->out_h = root.h - STATUS_H - p->gy - SPLIT / 2;
             if (a->out_h < HXU_DP(60)) a->out_h = HXU_DP(60);
@@ -205,12 +229,14 @@ static int split_on(hxu_surface *s, hxu_event *e) {
 }
 
 void app_relayout(app *a) {
-    hxu_unit tw = a->tree_w, oh = a->out_h;
+    hxu_unit tw = a->tree_w, oh = a->out_h, dw = a->dbg_shown ? a->dbg_w : 0, rw = dw ? dw + SPLIT : 0;
     hxu_set_anchor(a->tree_pane, (hxu_anchor){ 0, 0, 0, 65536 }, 0, TOOLBAR_H, tw, -STATUS_H);
     hxu_set_anchor(a->vsplit, (hxu_anchor){ 0, 0, 0, 65536 }, tw, TOOLBAR_H, tw + SPLIT, -STATUS_H);
-    hxu_set_anchor(a->code_pane, HXU_STRETCH, tw + SPLIT, TOOLBAR_H, 0, -(STATUS_H + oh + SPLIT));
-    hxu_set_anchor(a->hsplit, (hxu_anchor){ 0, 65536, 65536, 65536 }, tw + SPLIT, -(STATUS_H + oh + SPLIT), 0, -(STATUS_H + oh));
-    hxu_set_anchor(a->out_pane, (hxu_anchor){ 0, 65536, 65536, 65536 }, tw + SPLIT, -(STATUS_H + oh), 0, -STATUS_H);
+    hxu_set_anchor(a->code_pane, HXU_STRETCH, tw + SPLIT, TOOLBAR_H, -rw, -(STATUS_H + oh + SPLIT));
+    hxu_set_anchor(a->hsplit, (hxu_anchor){ 0, 65536, 65536, 65536 }, tw + SPLIT, -(STATUS_H + oh + SPLIT), -rw, -(STATUS_H + oh));
+    hxu_set_anchor(a->out_pane, (hxu_anchor){ 0, 65536, 65536, 65536 }, tw + SPLIT, -(STATUS_H + oh), -rw, -STATUS_H);
+    hxu_set_anchor(a->dsplit, (hxu_anchor){ 65536, 0, 65536, 65536 }, -rw, TOOLBAR_H, -dw, -STATUS_H);   /* nothing wide when hidden */
+    hxu_set_anchor(a->dbg_pane, (hxu_anchor){ 65536, 0, 65536, 65536 }, -dw, TOOLBAR_H, 0, -STATUS_H);
 }
 
 /* ---- files ---------------------------------------------------------------------------------- */
@@ -329,6 +355,7 @@ static void drain(hxu *ui, void *arg) {
     ftree_free(a->tree);
     a->tree = t;
     tree_refresh(a);
+    debug_built(a, status == 0);
 }
 
 void app_run(app *a, const char *cmd) {
@@ -395,6 +422,11 @@ static int root_on(hxu_surface *s, hxu_event *e) {
     if (ctrl && k->key == 'q') { if (may_quit(a)) { app_stop(a); hxu_quit(a->ui, 0); } return 1; }
     if (ctrl && shift && k->key == 'f') { project_search(a); return 1; }
     if (k->key == HXU_KEY_F1 + 11) { lang_goto_def(a); return 1; }                  /* F12 */
+    if (k->key == HXU_KEY_F1 + 4) { if (shift) dbg_stop(&a->dbg); else debug_continue_or_start(a); return 1; }   /* F5 */
+    if (k->key == HXU_KEY_F1 + 5) { dbg_pause(&a->dbg); return 1; }                 /* F6 */
+    if (k->key == HXU_KEY_F1 + 8) { if (shift) debug_add_watch_at_caret(a); else debug_toggle_bp(a); return 1; }   /* F9 */
+    if (k->key == HXU_KEY_F1 + 9) { dbg_next(&a->dbg); hxu_invalidate(a->toolbar); return 1; }   /* F10 */
+    if (k->key == HXU_KEY_F1 + 10) { if (shift) dbg_step_out(&a->dbg); else dbg_step_in(&a->dbg); hxu_invalidate(a->toolbar); return 1; }   /* F11 */
     if ((k->mods & HXU_MOD_ALT) && k->key == HXU_KEY_LEFT) { lang_go_back(a); return 1; }
     if (ctrl && k->key == 'f') { find_show(a, 0); return 1; }
     if (ctrl && k->key == 'h') { find_show(a, 1); return 1; }
@@ -462,11 +494,14 @@ int ui_main(const char *project_path, int argc, char **argv) {
     if (proj_load(project_path, &a->proj, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); free(a); return 2; }
     a->config = "debug";
     const char *open_rel = NULL, *run = NULL, *replay = NULL;
+    strv breaks = { 0 }, watches = { 0 };
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--open") && i + 1 < argc) open_rel = argv[++i];
         else if (!strcmp(argv[i], "--run") && i + 1 < argc) run = argv[++i];
         else if (!strcmp(argv[i], "--screenshot") && i + 1 < argc) a->shot = argv[++i];
         else if (!strcmp(argv[i], "--replay") && i + 1 < argc) replay = argv[++i];
+        else if (!strcmp(argv[i], "--break") && i + 1 < argc) sv_push(&breaks, argv[++i]);
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) sv_push(&watches, argv[++i]);
         else if (!strcmp(argv[i], "release") || !strcmp(argv[i], "debug")) a->config = argv[i];
         else { fprintf(stderr, "hxide: unknown option '%s'\n", argv[i]); proj_free(&a->proj); free(a); return 2; }
     }
@@ -482,6 +517,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
 
     a->tree_w = HXU_DP(260);
     a->out_h = HXU_DP(220);
+    a->dbg_w = HXU_DP(340);
+    dview_init(a);
     a->tree = ftree_scan(&a->proj, NULL);
     hxu_surface *root = hxu_root(a->ui);
     hxu_set_user(root, a);
@@ -490,13 +527,16 @@ int ui_main(const char *project_path, int argc, char **argv) {
     a->tree_pane = pane(a, "files");
     a->code_pane = pane(a, "editor");
     a->out_pane = pane(a, "out");
+    a->dbg_pane = pane(a, "debug");
     a->vsplit = hxu_surface_new(root, &(hxu_surface_desc){ .name = "vsplit", .draw = split_draw, .on = split_on, .user = a });
     a->hsplit = hxu_surface_new(root, &(hxu_surface_desc){ .name = "hsplit", .draw = split_draw, .on = split_on, .user = a });
+    a->dsplit = hxu_surface_new(root, &(hxu_surface_desc){ .name = "dsplit", .draw = split_draw, .on = split_on, .user = a });
     a->status = hxu_surface_new(root, &(hxu_surface_desc){ .name = "status", .anchor = { 0, 65536, 65536, 65536 },
         .t = -STATUS_H, .draw = status_draw, .user = a });
     tree_build(a, a->tree_pane);
     code_build(a, a->code_pane);
     out_build(a, a->out_pane);
+    dview_build(a, a->dbg_pane);
     app_relayout(a);
     strv srcs = { 0 }, tests = { 0 };
     proj_scan(&a->proj, &srcs, &tests, NULL);
@@ -511,7 +551,19 @@ int ui_main(const char *project_path, int argc, char **argv) {
         free(r);
     }
     lang_start(a);
-    if (run) app_run(a, run);
+    for (int i = 0; i < breaks.n; i++) {                 /* FILE:LINE */
+        char *colon = strrchr(breaks.v[i], ':');
+        if (!colon) continue;
+        *colon = 0;
+        char *path = doc_real_path(a, breaks.v[i]);
+        if (dbg_bp_find(&a->dbg, path, atoi(colon + 1)) < 0) dbg_bp_toggle(&a->dbg, path, atoi(colon + 1));
+        free(path);
+    }
+    for (int i = 0; i < watches.n; i++) dbg_watch_add(&a->dbg, watches.v[i]);
+    if (watches.n) { a->dbg_shown = 1; app_relayout(a); }
+    sv_free(&breaks); sv_free(&watches);
+    if (run && !strcmp(run, "debug")) debug_start(a);
+    else if (run) app_run(a, run);
     if (replay) {                                        /* an hxui recording: clicks and keys by surface */
         char *script = read_file(replay, NULL);
         if (!script || hxu_replay(a->ui, script)) fprintf(stderr, "hxide: %s: can't replay it all\n", replay);
@@ -523,7 +575,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
         int idle = 0;
         while (hxu_step(a->ui, 0) && idle < 5) {
             int busy_lsp = a->lsp && lsp_alive(a->lsp) && (!lsp_ready(a->lsp) || a->comp_waiting || a->def_id || a->sync_due);
-            idle = a->running || hxu_replaying(a->ui) || busy_lsp ? 0 : idle + 1;
+            idle = a->running || hxu_replaying(a->ui) || busy_lsp || debug_busy(a) ? 0 : idle + 1;
             hxu_wake_at(a->ui, hxu_time_us(a->ui) + 20000);
             hxu_step(a->ui, 1);
         }
@@ -536,6 +588,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
     if (a->running) { pthread_join(a->reader, NULL); close(a->out_fd); }
     lang_stop(a);
     lang_free(a);
+    dview_free(a);
     out_clear(a);
     free(a->out);
     free(a->rows);

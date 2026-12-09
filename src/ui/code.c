@@ -26,6 +26,12 @@ doc *doc_find(app *a, const char *rel) {
 
 static char *doc_path(app *a, const char *rel) { return rel[0] == '/' ? xstrdup(rel) : xprintf("%s/%s", a->proj.root, rel); }
 
+char *doc_real_path(app *a, const char *rel) {
+    char *p = doc_path(a, rel), *r = realpath(p, NULL);
+    if (r) { free(p); return r; }
+    return p;
+}
+
 static int doc_load(app *a, doc *d) {
     char *path = doc_path(a, d->rel);
     ed_free(&d->ed);
@@ -33,6 +39,8 @@ static int doc_load(app *a, doc *d) {
     d->ok = ed_load(&d->ed, path) == 0 && !d->ed.binary;
     d->mtime = mtime_ns(path);
     d->hl_valid = 0;
+    d->bp_n = d->ed.n;
+    d->bp_caret = 0;
     free(path);
     return d->ok;
 }
@@ -55,6 +63,7 @@ doc *doc_open(app *a, const char *rel) {
     d = xmalloc(sizeof *d);
     memset(d, 0, sizeof *d);
     d->rel = xstrdup(rel);
+    d->abs = doc_real_path(a, rel);
     d->lang = hl_lang(rel);
     ed_init(&d->ed);
     doc_load(a, d);
@@ -93,7 +102,7 @@ int docs_save_all(app *a) {
 }
 
 void docs_free(app *a) {
-    for (int i = 0; i < a->ndocs; i++) { ed_free(&a->docs[i]->ed); free(a->docs[i]->hl); free(a->docs[i]->rel); free(a->docs[i]); }
+    for (int i = 0; i < a->ndocs; i++) { ed_free(&a->docs[i]->ed); free(a->docs[i]->hl); free(a->docs[i]->rel); free(a->docs[i]->abs); free(a->docs[i]); }
     free(a->docs);
     a->docs = NULL; a->ndocs = 0; a->cur = NULL;
 }
@@ -127,11 +136,13 @@ static int hl_state(doc *d, int i) {
 
 /* ---- the view ---------------------------------------------------------------------------- */
 
+#define BPW HXU_DP(18)      /* the breakpoint column, left of the line numbers */
+
 static hxu_unit gutter_w(app *a) {
     int digits = 1;
     for (int n = a->cur ? a->cur->ed.n : 1; n >= 10; n /= 10) digits++;
     if (digits < 3) digits = 3;
-    return PAD + digits * a->char_w + PAD;
+    return BPW + digits * a->char_w + PAD;
 }
 
 static hxu_unit code_height(app *a) { return a->cur ? (a->cur->ed.n + 3) * a->row_h : 0; }
@@ -174,10 +185,17 @@ void caret_wake(app *a, uint64_t now) {
         a->blink_due = now + BLINK;
         if (f) hxu_invalidate(f);
     }
-    if (f == a->code_body || f == a->find_box || f == a->repl_box) hxu_wake_at(a->ui, a->blink_due);   /* no blinking unfocused */
+    if (f == a->code_body || f == a->find_box || f == a->repl_box || f == a->watch_box) hxu_wake_at(a->ui, a->blink_due);   /* no blinking unfocused */
 }
 
 void code_changed(app *a) {
+    doc *d = a->cur;
+    if (d && d->ok && d->ed.n != d->bp_n) {          /* lines came or went: the breakpoints below follow */
+        int pivot = d->bp_caret < d->ed.cur.line ? d->bp_caret : d->ed.cur.line;
+        dbg_bp_shift(&a->dbg, d->abs, pivot + 1, d->ed.n - d->bp_n);
+        d->bp_n = d->ed.n;
+    }
+    if (d) d->bp_caret = d->ed.cur.line;
     caret_visible(a);
     caret_kick(a);
     hxu_invalidate(a->code_body);
@@ -236,7 +254,11 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
         if (y > b.h) break;
         hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4;
         const eline *l = &e->l[i];
-        if (i + 1 == d->mark_line) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_MARK);
+        int exec = a->exec_path && a->exec_line == i + 1 && !strcmp(a->exec_path, d->abs);
+        int frame = !exec && a->sel_path && a->sel_line == i + 1 && !strcmp(a->sel_path, d->abs);
+        if (exec) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_EXEC);
+        else if (frame) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_FRAME);
+        else if (i + 1 == d->mark_line) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_MARK);
         else if (i == e->cur.line && !ed_has_sel(e)) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, 0xFF26282Bu);
         /* the selection on this line */
         if (ed_has_sel(e) && i >= sf.line && i <= st.line) {
@@ -296,12 +318,25 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
         if (focused && a->caret_on && i == e->cur.line)
             hxu_fill(c, (hxu_rect){ tx + ed_vis_col(e, i, e->cur.col) * a->char_w - HXU_DP(1), y + HXU_DP(1), HXU_DP(2), a->row_h - HXU_DP(2) }, 0, 0xFFE0E0E0u);
         /* the gutter, over text scrolled under it */
-        hxu_color gbg = i + 1 == d->mark_line ? C_MARK : C_BG;
+        hxu_color gbg = exec ? C_EXEC : frame ? C_FRAME : i + 1 == d->mark_line ? C_MARK : C_BG;
         hxu_fill(c, (hxu_rect){ 0, y, gw, a->row_h }, 0, gbg);
         int n = snprintf(num, sizeof num, "%d", i + 1);
         hxu_draw_text(c, a->mono, a->fs, gw - PAD - n * a->char_w, base, num, n,
                       i == e->cur.line || i + 1 == d->mark_line ? C_TEXT : C_FAINT);
-        if (dot) hxu_fill_ellipse(c, (hxu_rect){ HXU_DP(3), y + a->row_h / 2 - HXU_DP(2.5), HXU_DP(5), HXU_DP(5) }, dot);
+        int bp = dbg_bp_find(&a->dbg, d->abs, i + 1);
+        hxu_unit cy = y + a->row_h / 2;
+        if (bp >= 0) {                                   /* hollow until the debugger says it'll stop there */
+            hxu_rect r = { HXU_DP(4), cy - HXU_DP(5), HXU_DP(10), HXU_DP(10) };
+            if (a->dbg.r && !a->dbg.bps[bp].verified) hxu_stroke(c, r, HXU_DP(5), HXU_DP(1.5), C_BREAK);
+            else hxu_fill_ellipse(c, r, C_BREAK);
+        } else if (dot) hxu_fill_ellipse(c, (hxu_rect){ HXU_DP(6), cy - HXU_DP(2.5), HXU_DP(5), HXU_DP(5) }, dot);
+        if (exec || frame) {                             /* an arrow: where it is */
+            hxu_color ac = exec ? C_WARN : C_OK;
+            hxu_unit ax = HXU_DP(3), aw = HXU_DP(12);
+            hxu_line(c, ax, cy, ax + aw, cy, HXU_DP(2), HXU_CAP_ROUND, ac);
+            hxu_line(c, ax + aw - HXU_DP(4), cy - HXU_DP(4), ax + aw, cy, HXU_DP(2), HXU_CAP_ROUND, ac);
+            hxu_line(c, ax + aw - HXU_DP(4), cy + HXU_DP(4), ax + aw, cy, HXU_DP(2), HXU_CAP_ROUND, ac);
+        }
     }
     free(kinds); free(dk);
     buf_free(&disp);
@@ -438,6 +473,12 @@ static int code_on(hxu_surface *s, hxu_event *e) {
             code_changed(a);
             lang_goto_def(a);
             a->clicks = 0;
+            return 1;
+        }
+        if (p->x < BPW) {                                                /* the breakpoint column */
+            dbg_bp_toggle(&a->dbg, d->abs, at.line + 1);
+            a->clicks = 0;
+            hxu_invalidate(s);
             return 1;
         }
         if (p->x < gutter_w(a)) ed_select_line(&d->ed, at.line);          /* the gutter takes the line */
@@ -764,7 +805,7 @@ void project_search(app *a) {
 
 /* ---- building it ---------------------------------------------------------------------------- */
 
-static hxu_surface *field_new(app *a, field *f, hxu_surface *parent, const char *name, hxu_unit top, const char *hint,
+hxu_surface *field_new(app *a, field *f, hxu_surface *parent, const char *name, hxu_unit top, const char *hint,
                               void (*changed)(app *, field *), int (*key)(app *, field *, const hxu_key *)) {
     f->a = a; f->hint = hint; f->changed = changed; f->key = key;
     ed_init(&f->ed);

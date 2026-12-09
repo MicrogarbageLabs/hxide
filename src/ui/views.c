@@ -212,7 +212,7 @@ static void out_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_rect b = hxu_bounds(s);
     hxu_fill(c, b, 0, C_BG);
     if (!a->nout) {
-        hxu_draw_text(c, a->sans, a->fs, PAD * 2, PAD + a->ascent, "Build: Ctrl+B    Test: Ctrl+T    Debug/Release: Ctrl+R", -1, C_FAINT);
+        hxu_draw_text(c, a->sans, a->fs, PAD * 2, PAD + a->ascent, "Build: Ctrl+B    Test: Ctrl+T    Debug: F5    Breakpoint: F9    Debug/Release: Ctrl+R", -1, C_FAINT);
         return;
     }
     for (int i = a->out_scroll / a->row_h; i < a->nout; i++) {

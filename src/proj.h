@@ -19,6 +19,7 @@
 //     exclude = !third_party/keep.c
 //     test    = tests/**         # default: tests/** and test/**
 //     source  = ../lib/x.c       # a file from outside the folder, built in too
+//     args    = --verbose in.txt # the program's arguments when it's debugged
 //
 //     [debug]                    # added to the above (default -O0 -g3)
 //     cflags = -O0 -g3 -fsanitize=address
@@ -42,6 +43,7 @@ typedef struct {
     flagset base, debug, release;
     strv    incdirs, exclude, test;
     strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
+    strv    args;            /* args = : what the program is debugged with */
     int     test_given;
 } project;
 

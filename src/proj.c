@@ -238,6 +238,7 @@ int proj_load(const char *path, project *p, char *err, size_t nerr) {
         else if (!strcmp(k, "exclude")) split_words(v, &p->exclude);
         else if (!strcmp(k, "test")) { split_words(v, &p->test); p->test_given = 1; }
         else if (!strcmp(k, "source")) split_words(v, &p->extern_src);
+        else if (!strcmp(k, "args")) split_words(v, &p->args);
         else bad = snprintf(err, nerr, "%s:%d: unknown key '%s'", p->file, lineno, k);
     }
     free(text);
@@ -266,7 +267,7 @@ void proj_free(project *p) {
     free(p->root); free(p->file); free(p->name); free(p->kind); free(p->main);
     free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar);
     flags_free(&p->base); flags_free(&p->debug); flags_free(&p->release);
-    sv_free(&p->incdirs); sv_free(&p->exclude); sv_free(&p->test); sv_free(&p->extern_src);
+    sv_free(&p->incdirs); sv_free(&p->exclude); sv_free(&p->test); sv_free(&p->extern_src); sv_free(&p->args);
     memset(p, 0, sizeof *p);
 }
 
