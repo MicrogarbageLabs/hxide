@@ -22,8 +22,8 @@ enum { R_HEAD, R_WATCH, R_FRAME, R_VAR, R_ADD, R_NOTE };
 /* ---- rows ---------------------------------------------------------------------------- */
 
 static void add_row(app *a, int kind, int depth, int index, dnode *n) {
-    if (a->ndrows == a->drows_cap) { a->drows_cap = a->drows_cap ? a->drows_cap * 2 : 64; a->drows = xrealloc(a->drows, sizeof *a->drows * (size_t)a->drows_cap); }
-    a->drows[a->ndrows++] = (struct drow){ kind, depth, index, n };
+    if (a->w->ndrows == a->w->drows_cap) { a->w->drows_cap = a->w->drows_cap ? a->w->drows_cap * 2 : 64; a->w->drows = xrealloc(a->w->drows, sizeof *a->w->drows * (size_t)a->w->drows_cap); }
+    a->w->drows[a->w->ndrows++] = (struct drow){ kind, depth, index, n };
 }
 
 static void add_tree(app *a, dnode *n, int kind, int depth, int index) {
@@ -32,23 +32,23 @@ static void add_tree(app *a, dnode *n, int kind, int depth, int index) {
 }
 
 static void rows(app *a) {
-    a->ndrows = 0;
+    a->w->ndrows = 0;
     add_row(a, R_HEAD, 0, 0, NULL);
-    for (int i = 0; i < a->dbg.nwatches; i++) add_tree(a, a->dbg.watches[i], R_WATCH, 0, i);
+    for (int i = 0; i < a->w->dbg.nwatches; i++) add_tree(a, a->w->dbg.watches[i], R_WATCH, 0, i);
     add_row(a, R_ADD, 0, 0, NULL);
     add_row(a, R_HEAD, 0, 1, NULL);
-    for (int i = 0; i < a->dbg.nframes; i++) add_tree(a, a->dbg.frames[i], R_FRAME, 0, i);
-    if (!a->dbg.nframes) add_row(a, R_NOTE, 0, 0, NULL);
+    for (int i = 0; i < a->w->dbg.nframes; i++) add_tree(a, a->w->dbg.frames[i], R_FRAME, 0, i);
+    if (!a->w->dbg.nframes) add_row(a, R_NOTE, 0, 0, NULL);
 }
 
-static hxu_unit list_height(app *a) { return a->ndrows * a->row_h + PAD; }
+static hxu_unit list_height(app *a) { return a->w->ndrows * a->row_h + PAD; }
 
 static int row_at(app *a, hxu_unit y) {
-    int i = (y + a->dbg_scroll - PAD / 2) / a->row_h;
-    return y + a->dbg_scroll < PAD / 2 || i >= a->ndrows ? -1 : i;
+    int i = (y + a->w->dbg_scroll - PAD / 2) / a->row_h;
+    return y + a->w->dbg_scroll < PAD / 2 || i >= a->w->ndrows ? -1 : i;
 }
 
-static hxu_unit row_y(app *a, int i) { return PAD / 2 + i * a->row_h - a->dbg_scroll; }
+static hxu_unit row_y(app *a, int i) { return PAD / 2 + i * a->row_h - a->w->dbg_scroll; }
 
 static int expandable(const struct drow *r) { return r->kind == R_FRAME || (r->n && r->n->ref > 0); }
 
@@ -66,10 +66,10 @@ static void chevron(hxu_canvas *c, hxu_unit cx, hxu_unit cy, int open) {
 
 static const char *state_note(app *a, hxu_color *col) {
     *col = C_DIM;
-    switch (a->dbg.state) {
+    switch (a->w->dbg.state) {
     case DBG_STARTING: return "starting";
     case DBG_RUNNING: *col = C_OK; return "running";
-    case DBG_STOPPED: *col = C_WARN; return a->dbg.reason ? a->dbg.reason : "stopped";
+    case DBG_STOPPED: *col = C_WARN; return a->w->dbg.reason ? a->w->dbg.reason : "stopped";
     }
     return "";
 }
@@ -80,11 +80,11 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_fill(c, b, 0, C_PANEL);
     rows(a);
     hxu_unit fs = HXU_DP(12);
-    for (int i = a->dbg_scroll / a->row_h; i < a->ndrows; i++) {
+    for (int i = a->w->dbg_scroll / a->row_h; i < a->w->ndrows; i++) {
         hxu_unit y = row_y(a, i);
         if (y > b.h) break;
         if (y + a->row_h < 0) continue;
-        struct drow *r = &a->drows[i];
+        struct drow *r = &a->w->drows[i];
         hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4, cy = y + a->row_h / 2;
         if (r->kind == R_HEAD) {
             hxu_draw_text(c, a->sans, HXU_DP(11), PAD, base, r->index ? "CALL STACK" : "WATCH", -1, C_DIM);
@@ -102,12 +102,12 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
             continue;
         }
         if (r->kind == R_NOTE) {
-            const char *t = a->dbg.state == DBG_OFF ? "F5 builds and debugs; F9 sets a breakpoint" : "";
+            const char *t = a->w->dbg.state == DBG_OFF ? "F5 builds and debugs; F9 sets a breakpoint" : "";
             hxu_draw_text(c, a->sans, fs, PAD + CHEV, base, t, -1, C_FAINT);
             continue;
         }
         dnode *n = r->n;
-        int sel = r->kind == R_FRAME && r->index == a->dbg.sel && a->dbg.state == DBG_STOPPED;
+        int sel = r->kind == R_FRAME && r->index == a->w->dbg.sel && a->w->dbg.state == DBG_STOPPED;
         if (sel) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
         else if (i == a->dbg_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
         hxu_unit x = PAD + r->depth * INDENT;
@@ -134,7 +134,7 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
     if (content > b.h) {
         hxu_unit h = (hxu_unit)((int64_t)b.h * b.h / content);
         if (h < HXU_DP(20)) h = HXU_DP(20);
-        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * a->dbg_scroll / (content - b.h));
+        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * a->w->dbg_scroll / (content - b.h));
         hxu_fill(c, (hxu_rect){ b.w - HXU_DP(6), yy, HXU_DP(4), h }, HXU_DP(2), 0x60FFFFFFu);
     }
 }
@@ -145,7 +145,7 @@ static void place_watch(app *a) {
     if (!a->watch_editing) { hxu_set_anchor(a->watch_box, HXU_PIN(0, 0), -HXU_DP(10), -HXU_DP(10), -HXU_DP(9), -HXU_DP(9)); return; }
     rows(a);
     int at = 0;
-    for (int i = 0; i < a->ndrows; i++) if (a->drows[i].kind == R_ADD) at = i;
+    for (int i = 0; i < a->w->ndrows; i++) if (a->w->drows[i].kind == R_ADD) at = i;
     hxu_unit y = row_y(a, at);
     hxu_set_anchor(a->watch_box, (hxu_anchor){ 0, 0, 65536, 0 }, PAD + CHEV - HXU_DP(6), y - HXU_DP(2), -PAD, y + a->row_h + HXU_DP(2));
 }
@@ -171,7 +171,7 @@ static int watch_key(app *a, field *f, const hxu_key *k) {
     if (k->key == HXU_KEY_ESCAPE) { watch_close(a); return 1; }
     if (k->key != HXU_KEY_ENTER) return 0;
     char *t = ed_text(&f->ed, NULL);
-    if (*t) dbg_watch_add(&a->dbg, t);
+    if (*t) dbg_watch_add(&a->w->dbg, t);
     free(t);
     watch_close(a);
     return 1;
@@ -180,16 +180,16 @@ static int watch_key(app *a, field *f, const hxu_key *k) {
 /* ---- clicks -------------------------------------------------------------------------- */
 
 static void show_frame(app *a, int i) {
-    dnode *f = i >= 0 && i < a->dbg.nframes ? a->dbg.frames[i] : NULL;
-    free(a->sel_path);
-    a->sel_path = NULL;
+    dnode *f = i >= 0 && i < a->w->dbg.nframes ? a->w->dbg.frames[i] : NULL;
+    free(a->w->sel_path);
+    a->w->sel_path = NULL;
     if (!f || !f->path) return;
-    a->sel_path = realpath(f->path, NULL);
-    if (!a->sel_path) a->sel_path = xstrdup(f->path);
-    a->sel_line = f->line;
-    if (mtime_ns(a->sel_path) < 0) return;
-    app_open(a, a->sel_path, f->line);
-    if (a->cur) a->cur->mark_line = 0;                 /* the frame's colour says where */
+    a->w->sel_path = realpath(f->path, NULL);
+    if (!a->w->sel_path) a->w->sel_path = xstrdup(f->path);
+    a->w->sel_line = f->line;
+    if (mtime_ns(a->w->sel_path) < 0) return;
+    app_open(a, a->w->sel_path, f->line);
+    if (a->w->cur) a->w->cur->mark_line = 0;                 /* the frame's colour says where */
 }
 
 static int dbg_on(hxu_surface *s, hxu_event *e) {
@@ -199,7 +199,7 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
     switch (e->type) {
     case HXU_EV_WHEEL:
         rows(a);
-        scroll_by(&a->dbg_scroll, p->wheel_y, 3 * a->row_h, list_height(a), hxu_bounds(s).h);
+        scroll_by(&a->w->dbg_scroll, p->wheel_y, 3 * a->row_h, list_height(a), hxu_bounds(s).h);
         a->dbg_hover = row_at(a, p->y);
         place_watch(a);
         hxu_invalidate(s);
@@ -210,7 +210,7 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
         if (h == a->dbg_hover) return 1;
         a->dbg_hover = h;
         hxu_invalidate(s);
-        struct drow *r = h >= 0 ? &a->drows[h] : NULL;
+        struct drow *r = h >= 0 ? &a->w->drows[h] : NULL;
         if (r && r->n && r->kind != R_FRAME)
             app_status(a, DIAG_NONE, "%s%s%s = %s", r->n->name, r->n->type ? ": " : "", r->n->type ? r->n->type : "", r->n->value);
         else if (r && r->kind == R_FRAME && r->n->path)
@@ -223,13 +223,13 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
         rows(a);
         int i = row_at(a, p->y);
         if (i < 0) return 1;
-        struct drow *r = &a->drows[i];
+        struct drow *r = &a->w->drows[i];
         hxu_unit cx = PAD + r->depth * INDENT;
         if (r->kind == R_ADD) watch_open(a);
-        else if (r->kind == R_WATCH && p->x >= hxu_bounds(s).w - HXU_DP(26)) dbg_watch_remove(&a->dbg, r->index);
+        else if (r->kind == R_WATCH && p->x >= hxu_bounds(s).w - HXU_DP(26)) dbg_watch_remove(&a->w->dbg, r->index);
         else if (r->kind == R_FRAME && (p->x < cx || p->x >= cx + CHEV)) {   /* the frame: look at it */
-            if (a->dbg.state == DBG_STOPPED) { dbg_select(&a->dbg, r->index); show_frame(a, r->index); }
-        } else if (r->n && expandable(r)) dbg_toggle(&a->dbg, r->n);
+            if (a->w->dbg.state == DBG_STOPPED) { dbg_select(&a->w->dbg, r->index); show_frame(a, r->index); }
+        } else if (r->n && expandable(r)) dbg_toggle(&a->w->dbg, r->n);
         hxu_invalidate(s);
         hxu_invalidate(a->code_body);
         return 1;
@@ -248,21 +248,23 @@ void dview_build(app *a, hxu_surface *pane) {
 
 /* ---- the session ------------------------------------------------------------------------------ */
 
-static void dbg_drain(hxu *ui, void *arg) {
+static void dbg_drain(hxu *ui, void *arg) {          /* on the UI thread, for its project */
     (void)ui;
-    app *a = arg;
-    __atomic_store_n(&a->dbg_posted, 0, __ATOMIC_RELEASE);
-    dbg_pump(&a->dbg);
+    ws *w = arg;
+    ws *was = ws_enter(w->a, w);
+    __atomic_store_n(&w->dbg_posted, 0, __ATOMIC_RELEASE);
+    dbg_pump(&w->dbg);
+    ws_leave(w->a, was);
 }
 
-static void dbg_wake(void *ctx) {                   /* the adapter's reader thread */
-    app *a = ctx;
-    if (!__atomic_exchange_n(&a->dbg_posted, 1, __ATOMIC_ACQ_REL)) hxu_post(a->ui, dbg_drain, a);
+static void dbg_wake(void *ctx) {                   /* the adapter's reader thread: only its own project */
+    ws *w = ctx;
+    if (!__atomic_exchange_n(&w->dbg_posted, 1, __ATOMIC_ACQ_REL)) hxu_post(w->a->ui, dbg_drain, w);
 }
 
 static void program_says(app *a, const char *text, int console, int flush) {
-    buf_adds(&a->prog_out, text ? text : "");
-    char *s = a->prog_out.s, *nl;
+    buf_adds(&a->w->prog_out, text ? text : "");
+    char *s = a->w->prog_out.s, *nl;
     while (s && (nl = strchr(s, '\n'))) {
         *nl = 0;
         if (nl > s && nl[-1] == '\r') nl[-1] = 0;
@@ -272,23 +274,38 @@ static void program_says(app *a, const char *text, int console, int flush) {
     }
     size_t rest = s ? strlen(s) : 0;
     if (rest && flush) { out_add(a, s); rest = 0; }
-    if (s && s != a->prog_out.s) memmove(a->prog_out.s, s, rest + 1);
-    a->prog_out.n = rest;
+    if (s && s != a->w->prog_out.s) memmove(a->w->prog_out.s, s, rest + 1);
+    a->w->prog_out.n = rest;
 }
 
 static void set_exec(app *a) {
-    free(a->exec_path);
-    a->exec_path = NULL;
-    dnode *top = a->dbg.nframes ? a->dbg.frames[0] : NULL;
+    free(a->w->exec_path);
+    a->w->exec_path = NULL;
+    dnode *top = a->w->dbg.nframes ? a->w->dbg.frames[0] : NULL;
     if (top && top->path) {
-        a->exec_path = realpath(top->path, NULL);
-        if (!a->exec_path) a->exec_path = xstrdup(top->path);
-        a->exec_line = top->line;
+        a->w->exec_path = realpath(top->path, NULL);
+        if (!a->w->exec_path) a->w->exec_path = xstrdup(top->path);
+        a->w->exec_line = top->line;
     }
 }
 
+/* the code view to where it stopped: the first frame with source (stopped in libc, it's the caller) */
+void debug_show_stop(app *a) {
+    int look = 0;
+    while (look < a->w->dbg.nframes && !(a->w->dbg.frames[look]->path && mtime_ns(a->w->dbg.frames[look]->path) >= 0)) look++;
+    if (look == a->w->dbg.nframes) look = 0;
+    if (look) dbg_select(&a->w->dbg, look);
+    show_frame(a, look);
+    dnode *f = look < a->w->dbg.nframes ? a->w->dbg.frames[look] : NULL;
+    app_status(a, DIAG_WARNING, "debug: %s in %s%s%s (F5 continues, F10 over, F11 into, Shift+F11 out)",
+               a->w->dbg.reason ? a->w->dbg.reason : "stopped", f ? f->name : "?", f && *f->value ? ", " : "", f ? f->value : "");
+}
+
 static void notify(void *ctx, int what, const char *text) {
-    app *a = ctx;
+    ws *w = ctx;
+    app *a = w->a;
+    ws *was = ws_enter(a, w);
+    int bg = w != a->vis;                               /* a project in a background tab */
     switch (what) {
     case DBG_N_OUTPUT: program_says(a, text, 0, 0); break;
     case DBG_N_CONSOLE: program_says(a, text, 1, 0); break;
@@ -297,111 +314,117 @@ static void notify(void *ctx, int what, const char *text) {
         out_add_at(a, text, DIAG_ERROR, "", 0, 0);
         break;
     case DBG_N_STATE:
-        if (a->dbg.state == DBG_OFF) {
+        if (w->dbg.state == DBG_OFF) {
             program_says(a, "", 0, 1);
             char *t = xprintf("debugging ended: %s", text ? text : "");
-            out_add_at(a, t, a->dbg.exit_code > 0 ? DIAG_WARNING : DIAG_NOTE, "", 0, 0);
-            app_status(a, a->dbg.exit_code > 0 ? DIAG_WARNING : DIAG_OK, "debug: %s", text ? text : "ended");
+            out_add_at(a, t, w->dbg.exit_code > 0 ? DIAG_WARNING : DIAG_NOTE, "", 0, 0);
+            app_status(a, w->dbg.exit_code > 0 ? DIAG_WARNING : DIAG_OK, "debug: %s", text ? text : "ended");
             free(t);
-            free(a->exec_path); a->exec_path = NULL;
-            free(a->sel_path); a->sel_path = NULL;
-        } else if (a->dbg.state == DBG_RUNNING) {
-            free(a->exec_path); a->exec_path = NULL;   /* nowhere in particular until it stops */
-            free(a->sel_path); a->sel_path = NULL;
-            app_status(a, DIAG_OK, "debug: running (F6 pauses, Shift+F5 stops)");
-        } else app_status(a, DIAG_NONE, "debug: %s", text ? text : "");
+            free(w->exec_path); w->exec_path = NULL;
+            free(w->sel_path); w->sel_path = NULL;
+            w->seen_stop = 0;
+            w->dbg_exited = bg;
+        } else if (w->dbg.state == DBG_RUNNING) {
+            free(w->exec_path); w->exec_path = NULL;   /* nowhere in particular until it stops */
+            free(w->sel_path); w->sel_path = NULL;
+            w->seen_stop = 0;
+            if (!bg) app_status(a, DIAG_OK, "debug: running (F6 pauses, Shift+F5 stops)");
+        } else if (!bg) app_status(a, DIAG_NONE, "debug: %s", text ? text : "");
         chrome_refresh(a);
-        hxu_invalidate(a->code_body);
         break;
-    case DBG_N_STOPPED: {
+    case DBG_N_STOPPED:
         set_exec(a);
-        int look = 0;                                   /* the first frame with source: stopped in libc, it's the caller */
-        while (look < a->dbg.nframes && !(a->dbg.frames[look]->path && mtime_ns(a->dbg.frames[look]->path) >= 0)) look++;
-        if (look == a->dbg.nframes) look = 0;
-        if (look) dbg_select(&a->dbg, look);
-        show_frame(a, look);
-        dnode *f = look < a->dbg.nframes ? a->dbg.frames[look] : NULL;
-        app_status(a, DIAG_WARNING, "debug: %s in %s%s%s (F5 continues, F10 over, F11 into, Shift+F11 out)",
-                   text ? text : "stopped", f ? f->name : "?", f && *f->value ? ", " : "", f ? f->value : "");
-        chrome_refresh(a);
+        if (!bg) { debug_show_stop(a); chrome_refresh(a); break; }
+        w->seen_stop = 1;                               /* shown when its tab is: say so meanwhile */
+        dnode *f = NULL;
+        for (int i = 0; i < w->dbg.nframes && !f; i++) if (w->dbg.frames[i]->path) f = w->dbg.frames[i];
+        app_status(a, DIAG_WARNING, "stopped at %s%s%s%s", text ? text : "a stop", f ? ", " : "", f ? f->value : "",
+                   f ? "" : "");
         break;
     }
+    projects_changed(a);
+    if (!bg) {
+        if (a->dbg_body) hxu_invalidate(a->dbg_body);
+        if (a->code_body) hxu_invalidate(a->code_body);
+        if (a->tabs) hxu_invalidate(a->tabs);           /* the arrow on the tab it's stopped in */
     }
-    if (a->dbg_body) hxu_invalidate(a->dbg_body);
-    if (a->code_body) hxu_invalidate(a->code_body);
-    if (a->tabs) hxu_invalidate(a->tabs);               /* the arrow on the tab it's stopped in */
+    ws_leave(a, was);
 }
 
 /* The breakpoints and watches, kept in .hxide/session between runs; paths in the project are relative. */
-#define SESSION ".hxide/session"
+static char *session_path(app *a) { return xprintf("%s/.hxide/session", a->w->proj.root); }
 
 static void session_load(app *a) {
-    char *text = read_file(SESSION, NULL);
+    char *sp = session_path(a);
+    char *text = read_file(sp, NULL);
+    free(sp);
     if (!text) return;
     for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
         if (starts_with(line, "break ")) {
             char *colon = strrchr(line, ':');
             if (!colon) continue;
             *colon = 0;
-            char *path = line[6] == '/' ? xstrdup(line + 6) : xprintf("%s/%s", a->proj.root, line + 6);
-            if (dbg_bp_find(&a->dbg, path, atoi(colon + 1)) < 0) dbg_bp_toggle(&a->dbg, path, atoi(colon + 1));
+            char *path = line[6] == '/' ? xstrdup(line + 6) : xprintf("%s/%s", a->w->proj.root, line + 6);
+            if (dbg_bp_find(&a->w->dbg, path, atoi(colon + 1)) < 0) dbg_bp_toggle(&a->w->dbg, path, atoi(colon + 1));
             free(path);
-        } else if (starts_with(line, "watch ")) dbg_watch_add(&a->dbg, line + 6);
+        } else if (starts_with(line, "watch ")) dbg_watch_add(&a->w->dbg, line + 6);
     }
     free(text);
 }
 
 static void session_save(app *a) {
-    if (!a->dbg.nbps && !a->dbg.nwatches && mtime_ns(SESSION) < 0) return;
+    char *sp = session_path(a);
+    if (!a->w->dbg.nbps && !a->w->dbg.nwatches && mtime_ns(sp) < 0) { free(sp); return; }
     buf b = { 0 };
     buf_adds(&b, "# hxide: breakpoints and watches\n");
-    size_t rn = strlen(a->proj.root);
-    for (int i = 0; i < a->dbg.nbps; i++) {
-        const char *p = a->dbg.bps[i].path;
-        if (!strncmp(p, a->proj.root, rn) && p[rn] == '/') p += rn + 1;
-        buf_addf(&b, "break %s:%d\n", p, a->dbg.bps[i].line);
+    size_t rn = strlen(a->w->proj.root);
+    for (int i = 0; i < a->w->dbg.nbps; i++) {
+        const char *p = a->w->dbg.bps[i].path;
+        if (!strncmp(p, a->w->proj.root, rn) && p[rn] == '/') p += rn + 1;
+        buf_addf(&b, "break %s:%d\n", p, a->w->dbg.bps[i].line);
     }
-    for (int i = 0; i < a->dbg.nwatches; i++) buf_addf(&b, "watch %s\n", a->dbg.watches[i]->name);
-    write_file(SESSION, b.s, b.n);
+    for (int i = 0; i < a->w->dbg.nwatches; i++) buf_addf(&b, "watch %s\n", a->w->dbg.watches[i]->name);
+    write_file(sp, b.s, b.n);
+    free(sp);
     buf_free(&b);
 }
 
 void dview_init(app *a) {
-    dbg_init(&a->dbg, notify, a);
+    dbg_init(&a->w->dbg, notify, a->w);
     session_load(a);
 }
 
 static void show_pane(app *a) {
-    if (a->dbg_shown) return;
-    a->dbg_shown = 1;
+    if (a->w->dbg_shown) return;
+    a->w->dbg_shown = 1;
     app_relayout(a);
 }
 
 void debug_start(app *a) {
-    if (a->dbg.state != DBG_OFF) return;
-    if (strcmp(a->proj.kind, "exe")) { app_status(a, DIAG_ERROR, "debug: %s is a library; only programs can be debugged", a->proj.name); return; }
-    if (a->running) { app_status(a, DIAG_WARNING, "%s is still running", a->running); return; }
+    if (a->w->dbg.state != DBG_OFF) return;
+    if (strcmp(a->w->proj.kind, "exe")) { app_status(a, DIAG_ERROR, "debug: %s is a library; only programs can be debugged", a->w->proj.name); return; }
+    if (a->w->running) { app_status(a, DIAG_WARNING, "%s is still running", a->w->running); return; }
     show_pane(a);
-    a->debug_after_build = 1;
+    a->w->debug_after_build = 1;
     app_run(a, "build");
-    if (!a->running) a->debug_after_build = 0;
+    if (!a->w->running) a->w->debug_after_build = 0;
 }
 
 void debug_built(app *a, int ok) {
-    if (!a->debug_after_build) return;
-    a->debug_after_build = 0;
+    if (!a->w->debug_after_build) return;
+    a->w->debug_after_build = 0;
     if (!ok) return;
     char *adapter = dbg_find_adapter();
     if (!adapter) { app_status(a, DIAG_ERROR, "debug: no lldb-dap found (install lldb, or set HXIDE_LLDB_DAP)"); return; }
-    char *program = xprintf("%s/dist/%s/%s", a->proj.root, a->config, a->proj.name);
+    char *program = xprintf("%s/dist/%s/%s", a->w->proj.root, a->w->config, a->w->proj.name);
     buf line = { 0 };
-    buf_addf(&line, "$ debug dist/%s/%s", a->config, a->proj.name);
-    for (int i = 0; i < a->proj.args.n; i++) buf_addf(&line, " %s", a->proj.args.v[i]);
+    buf_addf(&line, "$ debug dist/%s/%s", a->w->config, a->w->proj.name);
+    for (int i = 0; i < a->w->proj.args.n; i++) buf_addf(&line, " %s", a->w->proj.args.v[i]);
     out_add(a, line.s);
     buf_free(&line);
-    a->prog_out.n = 0;
+    a->w->prog_out.n = 0;
     char err[512];
-    if (dbg_start(&a->dbg, adapter, program, &a->proj.args, a->proj.root, "build/lldb-dap.log", dbg_wake, a, err, sizeof err))
+    if (dbg_start(&a->w->dbg, adapter, program, &a->w->proj.args, a->w->proj.root, "build/lldb-dap.log", dbg_wake, a->w, err, sizeof err))
         app_status(a, DIAG_ERROR, "debug: %s", err);
     free(adapter);
     free(program);
@@ -409,18 +432,18 @@ void debug_built(app *a, int ok) {
 }
 
 void debug_continue_or_start(app *a) {
-    if (a->dbg.state == DBG_STOPPED) dbg_continue(&a->dbg);
-    else if (a->dbg.state == DBG_OFF) debug_start(a);
+    if (a->w->dbg.state == DBG_STOPPED) dbg_continue(&a->w->dbg);
+    else if (a->w->dbg.state == DBG_OFF) debug_start(a);
 }
 
 void debug_toggle_bp(app *a) {
-    if (!a->cur || !a->cur->ok) return;
-    dbg_bp_toggle(&a->dbg, a->cur->abs, a->cur->ed.cur.line + 1);
+    if (!a->w->cur || !a->w->cur->ok) return;
+    dbg_bp_toggle(&a->w->dbg, a->w->cur->abs, a->w->cur->ed.cur.line + 1);
     hxu_invalidate(a->code_body);
 }
 
 void debug_add_watch_at_caret(app *a) {
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     if (!d || !d->ok) return;
     char *t = NULL;
     if (ed_has_sel(&d->ed)) {
@@ -442,7 +465,7 @@ void debug_add_watch_at_caret(app *a) {
         if (e > s) t = xprintf("%.*s", e - s, l->s + s);
     }
     if (t && *t) {
-        dbg_watch_add(&a->dbg, t);
+        dbg_watch_add(&a->w->dbg, t);
         show_pane(a);
         app_status(a, DIAG_NONE, "watching %s", t);
     }
@@ -451,16 +474,15 @@ void debug_add_watch_at_caret(app *a) {
 }
 
 int debug_busy(app *a) {
-    return a->debug_after_build || a->dbg.state == DBG_STARTING || a->dbg.state == DBG_RUNNING || dbg_busy(&a->dbg);
+    return a->w->debug_after_build || a->w->dbg.state == DBG_STARTING || a->w->dbg.state == DBG_RUNNING || dbg_busy(&a->w->dbg);
 }
 
 void dview_free(app *a) {
     session_save(a);
-    dbg_free(&a->dbg);
-    free(a->drows);
-    a->drows = NULL;
-    a->drows_cap = 0;
-    free(a->exec_path); free(a->sel_path);
-    buf_free(&a->prog_out);
-    ed_free(&a->watch.ed);
+    dbg_free(&a->w->dbg);
+    free(a->w->drows);
+    a->w->drows = NULL;
+    a->w->drows_cap = 0;
+    free(a->w->exec_path); free(a->w->sel_path);
+    buf_free(&a->w->prog_out);
 }

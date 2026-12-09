@@ -33,14 +33,16 @@ typedef struct { char *text; diag d; } out_line;
 
 #define MENUBAR_H HXU_DP(26)
 #define TOOLBAR_H HXU_DP(36)
-#define TOP_H     (MENUBAR_H + TOOLBAR_H)
+#define PTABS_H   HXU_DP(30)                    /* the project tabs, under the menu bar */
+#define TOOLBAR_Y (MENUBAR_H + PTABS_H)
+#define TOP_H     (TOOLBAR_Y + TOOLBAR_H)
 #define TABS_H    HXU_DP(32)
 
 /* toolbar icons (chrome.c) */
 enum { IC_NONE, IC_NEW, IC_NEW_DIR, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
        IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT, IC_FOLDER, IC_FILE, IC_TRASH };
 
-enum { BROWSE_OPEN, BROWSE_NEW_FILE, BROWSE_NEW_DIR };
+enum { BROWSE_OPEN, BROWSE_NEW_FILE, BROWSE_NEW_DIR, BROWSE_PROJECT };
 
 struct app;
 /* a row of a popup menu */
@@ -89,75 +91,38 @@ typedef struct field {
     const char *hint;
 } field;
 
-typedef struct app {
-    hxu        *ui;
+/* One open project: everything that belongs to it, kept while it's in a
+   background tab. Its build, clangd and debugger go on running there. */
+typedef struct ws {
+    struct app *a;
     project     proj;
-    hxu_font   *mono, *sans;
-    char       *mono_ttf, *sans_ttf;           /* the fonts' bytes, kept while they're used */
-    hxu_unit    fs;                            /* text size */
-    hxu_unit    row_h, ascent, char_w;         /* the mono font's line, baseline and cell */
-    hxu_unit    tree_w, out_h, dbg_w;          /* where the splitters are */
+    int         lock_fd;                       /* .hxide/lock, held while it's open; -1 none */
 
-    hxu_surface *toolbar, *menubar, *status, *vsplit, *hsplit, *dsplit;
-    hxu_surface *tree_pane, *tree_body, *code_pane, *code_body, *out_pane, *out_body;
-    /* the menu bar, toolbar, menus and tooltips (chrome.c) */
-    hxu_surface *cfg_btn, *scrim, *menu_pop, *tip, *menu_prev_focus, *tip_for;
-    hxu_surface *tools[32];
-    int         ntools, nseps, cfg_hover, bar_hover;
-    hxu_unit    seps[8];
-    mitem      *mitems;
-    int         nmitems, menu_sel, menu_bar, menu_open;
-    uint64_t    tip_due;
-    char        tip_text[160];
-
-    /* the dialog box (dialogs.c, which keeps the rest) */
-    hxu_surface *dlg_scrim, *dlg_box, *dlg_input;
-
-    /* the project explorer (views.c) and the file browser under it (browser.c) */
-    hxu_surface *proj_head, *bsplit, *bro_head, *bro_body;
-    hxu_unit    ex_h;                          /* the explorer's height, header included */
-    struct bnode *bro_root, **bro_rows;
-    int         bro_nrows, bro_cap, bro_hover, bro_hidden, bro_up_hover;
-    int         bro_press, bro_dragging, bro_drop;
-    hxu_unit    bro_press_x, bro_press_y, bro_scroll;
-    char       *bro_sel;                       /* the browser's picked row, by path */
-    strv        fclip;                         /* paths cut or copied, for Paste */
-    int         fclip_cut;
+    /* the project explorer and the file browser */
     fnode      *tree;
     fnode     **rows;
-    int         nrows, tree_hover;
+    int         nrows;
     hxu_unit    tree_scroll;
     char       *selected;                      /* rel of the file shown */
+    struct bnode *bro_root, **bro_rows;
+    int         bro_nrows, bro_cap, bro_hidden;
+    hxu_unit    bro_scroll;
+    char       *bro_sel;                       /* the browser's picked row, by path */
 
-    /* the code view */
+    /* open files */
     doc       **docs;
     int         ndocs;
     doc        *cur;                           /* the one shown; NULL before any */
+    char       *doc_rel;                       /* cur->rel, or NULL */
     uint64_t    use_clock;
     int         title_unsaved;                 /* the title says "*" */
-    /* the tabs (tabs.c): a->docs in their order */
-    hxu_surface *tabs;
     hxu_unit    tab_scroll;
-    int         tab_hover, tab_hover_close, tab_drag;
-    char       *doc_rel;                       /* cur->rel, or NULL */
-    int         caret_on;
-    uint64_t    blink_due;                     /* hxu_time_us of the next blink */
-    uint64_t    last_click;                    /* for double and triple clicks */
-    int         clicks, click_line;
-
-    /* the find bar */
-    hxu_surface *find_bar, *find_box, *repl_box;
-    field       find, repl;
-    int         find_open, repl_open, find_flags;
-    epos        find_from;                     /* where incremental search starts */
-    int         close_warned;
     doc        *close_doc_warned;              /* Ctrl+W on an unsaved file warned once */
 
     /* clangd (lang.c) */
     lsp        *lsp;
     int         lsp_posted;                    /* a drain is on its way to the UI thread (atomic) */
     uint64_t    sync_due;                      /* send edits to clangd then; 0 none */
-    hxu_surface *comp_pop;
     citem      *items;
     int         nitems, *shown, nshown, csel, ctop;
     int         comp_open, comp_id, comp_incomplete, comp_waiting;
@@ -171,19 +136,19 @@ typedef struct app {
     dbg         dbg;
     int         dbg_posted;                    /* a pump is on its way to the UI thread (atomic) */
     int         dbg_shown, debug_after_build;
-    hxu_surface *dbg_pane, *dbg_body, *watch_box;
-    field       watch;
-    int         watch_editing;
     struct drow { int kind, depth, index; dnode *n; } *drows;
-    int         ndrows, drows_cap, dbg_hover;
+    int         ndrows, drows_cap;
     hxu_unit    dbg_scroll;
     char       *exec_path, *sel_path;          /* real paths of the top frame and the one looked at */
     int         exec_line, sel_line;
     buf         prog_out;                      /* the program's unfinished last line */
+    int         seen_stop;                     /* stopped while in the background, not yet looked at */
+    int         dbg_exited;                    /* its program ended, not yet looked at */
+    int         close_warned_proj;             /* closing it with unsaved files warned once */
 
     /* the output */
     out_line   *out;
-    int         nout, capout, out_hover, out_follow;
+    int         nout, capout, out_follow;
     hxu_unit    out_scroll;
 
     /* the running build or test */
@@ -196,6 +161,70 @@ typedef struct app {
     buf         pending;                       /* read, not yet shown (under mtx) */
     int         posted, eof, exit_status;      /* (under mtx) */
     buf         partial;                       /* an unfinished last line */
+} ws;
+
+/* The window. `w` is the project being worked on: the one shown (`vis`),
+   except while a background project's build, clangd or debugger is heard
+   from, when it's that one for the moment (see ws_enter). */
+typedef struct app {
+    hxu        *ui;
+    ws         *w, *vis;
+    ws        **projs;                         /* in tab order */
+    int         nprojs;
+    hxu_font   *mono, *sans;
+    char       *mono_ttf, *sans_ttf;           /* the fonts' bytes, kept while they're used */
+    hxu_unit    fs;                            /* text size */
+    hxu_unit    row_h, ascent, char_w;         /* the mono font's line, baseline and cell */
+    hxu_unit    tree_w, out_h, dbg_w;          /* where the splitters are */
+
+    hxu_surface *toolbar, *menubar, *ptabs, *status, *vsplit, *hsplit, *dsplit;
+    hxu_surface *tree_pane, *tree_body, *code_pane, *code_body, *out_pane, *out_body;
+    /* the menu bar, toolbar, menus and tooltips (chrome.c) */
+    hxu_surface *cfg_btn, *scrim, *menu_pop, *tip, *menu_prev_focus, *tip_for;
+    hxu_surface *tools[32];
+    int         ntools, nseps, cfg_hover, bar_hover;
+    hxu_unit    seps[8];
+    mitem      *mitems;
+    int         nmitems, menu_sel, menu_bar, menu_open;
+    uint64_t    tip_due;
+    char        tip_text[160];
+    int         ptab_hover, ptab_hover_close;  /* the project tabs (projects.c) */
+
+    /* the dialog box (dialogs.c, which keeps the rest) */
+    hxu_surface *dlg_scrim, *dlg_box, *dlg_input;
+
+    /* the project explorer (views.c) and the file browser under it (browser.c) */
+    hxu_surface *proj_head, *bsplit, *bro_head, *bro_body;
+    hxu_unit    ex_h;                          /* the explorer's height, header included */
+    int         bro_hover, bro_up_hover, bro_press, bro_dragging, bro_drop;
+    hxu_unit    bro_press_x, bro_press_y;
+    strv        fclip;                         /* paths cut or copied, for Paste */
+    int         fclip_cut;
+    int         tree_hover;
+
+    /* the code view */
+    hxu_surface *tabs;
+    int         tab_hover, tab_hover_close, tab_drag;
+    int         caret_on;
+    uint64_t    blink_due;                     /* hxu_time_us of the next blink */
+    uint64_t    last_click;                    /* for double and triple clicks */
+    int         clicks, click_line;
+
+    /* the find bar */
+    hxu_surface *find_bar, *find_box, *repl_box;
+    field       find, repl;
+    int         find_open, repl_open, find_flags;
+    epos        find_from;                     /* where incremental search starts */
+    int         close_warned;
+
+    hxu_surface *comp_pop;                     /* clangd's completions */
+
+    /* the debug pane */
+    hxu_surface *dbg_pane, *dbg_body, *watch_box;
+    field       watch;
+    int         watch_editing, dbg_hover;
+
+    int         out_hover;
     char        status_text[256];
     int         status_kind;                   /* DIAG_* colour for the status */
 
@@ -203,6 +232,21 @@ typedef struct app {
     char       *shot;                          /* write a screenshot here and quit */
     int         shot_after;                    /* ... once idle this many frames */
 } app;
+
+/* projects.c */
+ws  *ws_enter(app *a, ws *w);                           /* w is the working project until ws_leave */
+void ws_leave(app *a, ws *was);
+ws  *ws_open(app *a, const char *path, char *err, size_t nerr);   /* a .hxproj or a folder; the one open if it is */
+ws  *ws_find(app *a, const char *project_file);
+void project_show(app *a, ws *w);
+int  project_close(app *a, ws *w);                      /* 0 if it closed */
+void project_open_dialog(app *a);
+void project_open_path(app *a, const char *path);
+void project_close_shown(app *a);
+void project_step(app *a, int dir);                     /* the next or previous project tab */
+void projects_build(app *a);
+void projects_free(app *a);
+void projects_changed(app *a);                          /* a dot on a tab changed */
 
 /* app.c */
 int  ui_main(const char *project_path, int argc, char **argv);
@@ -251,6 +295,7 @@ void debug_continue_or_start(app *a);
 void debug_toggle_bp(app *a);                           /* F9 at the caret */
 void debug_add_watch_at_caret(app *a);                  /* Shift+F9 */
 int  debug_busy(app *a);                                /* for screenshots: waiting on the debugger */
+void debug_show_stop(app *a);                           /* the code view to where it stopped */
 char *doc_real_path(app *a, const char *rel);
 
 /* tabs.c */
@@ -261,7 +306,10 @@ void tabs_close_all(app *a);                            /* unsaved ones stay */
 
 /* browser.c */
 void browser_build(app *a, hxu_surface *pane);
-void browser_free(app *a);
+void browser_free(app *a);                              /* the window's part */
+void browser_init_root(app *a);                         /* the working project's: its folder */
+void browser_free_root(app *a);
+void browser_rows(app *a);                              /* after switching projects */
 void browser_refresh(app *a);                           /* read the folders again */
 void browser_set_root(app *a, const char *path);
 void file_menu(app *a, const char *path, int is_dir, hxu_unit gx, hxu_unit gy, int in_browser);   /* right-click */

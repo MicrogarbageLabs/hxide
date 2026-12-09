@@ -16,9 +16,13 @@ The plan:
 ## The window
 
 ```sh
-hxide                 # or: hxide ide [release] [--open src/main.c:40]
+hxide                 # or: hxide ide [release] [--open src/main.c:40] [--project ../client]
 ```
 
+- **Projects in tabs:** a row of tabs under the menu bar, one per open project, each with its own files, build, clangd, debugger, output and debug pane. They all keep going in background tabs, so a server and its client (two separate projects) can be debugged at the same time. Keys and the toolbar act on the tab shown, and switching shows that project's files, call stack, watches and stopped line.
+  - **The dot on a tab:** green while its program runs, yellow while it's stopped, blue while it builds, and grey once it has exited. A project that stops in the background gets a brighter dot, and the status bar says so ("client: stopped at breakpoint, net.c:88"). Switching to it shows where.
+  - **Opening and closing:** the + after the tabs, or File > Open Project (Ctrl+Shift+O), takes a .hxproj file or a folder with one in it, and `hxide ide --project PATH` opens more at the start. The x on a tab, middle-click, or File > Close Project closes it; unsaved files warn once. Ctrl+Shift+PageDown and Ctrl+Shift+PageUp move between projects.
+  - **One window per project:** a project open in two hxide windows would share build/, dist/ and its breakpoints, so the second one warns. `.hxide/lock` is held while it's open.
 - **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build and a debug/release dropdown; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
 - **Open File** (Ctrl+O) is a file browser: a path you can type, with the folder it names listed below and narrowed to what starts with what you've typed after the last slash. Folders come first and hidden files show when you type a dot. Up and Down pick, Tab completes, and Enter or a click opens a folder or the file. Backspace past a slash goes up a folder, and Project, Home and / jump. `~` is your home folder. Files outside the project open too.
 - **New File** (Ctrl+N) and **New Folder** (Ctrl+Shift+N) use the same browser, starting in the folder of the file you're editing: go to the folder, type the name (any extension), and press Enter. A new file opens straight away.
@@ -60,6 +64,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40]
   | Ctrl+N, Ctrl+Shift+N | new file, new folder |
   | Ctrl+O, Ctrl+P, Ctrl+W, Ctrl+Shift+W | open a file, go to a file in the project, close the file, close all |
   | Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+PageDown, Ctrl+PageUp) | the next and previous tab |
+  | Ctrl+Shift+O, Ctrl+Shift+PageDown, Ctrl+Shift+PageUp | open a project, the next and previous project |
   | Alt+F, Alt+E, Alt+B, Alt+D | the menus |
   | Esc | stop a run, or close the find bar |
   | Ctrl+S, Ctrl+Shift+S | save, save all |
@@ -145,6 +150,7 @@ build/<config>/test-results.jsonl    the last run's results
 build/compile_commands.json          for clangd and the editor
 dist/<config>/<name>                 the program, lib<name>.a or lib<name>.so
 .hxide/session                       the window's breakpoints and watches
+.hxide/lock                          held while a window has the project open
 ```
 
 An object is rebuilt when its source or a header it read is newer, or when its command changed (flags, compiler or config). Compiles run in parallel, and each one's output is printed whole when it finishes, so messages don't interleave.

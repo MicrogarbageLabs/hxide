@@ -179,23 +179,26 @@ void icon_draw(hxu_canvas *c, int icon, hxu_rect r, hxu_color col, hxu_color bg)
 /* ---- the commands --------------------------------------------------------------------- */
 
 static void send_key(app *a, uint32_t key, uint16_t mods) {   /* an edit command: as if typed in the editor */
-    if (!a->cur || !a->cur->ok) return;
+    if (!a->w->cur || !a->w->cur->ok) return;
     hxu_focus(a->code_body);
     hxu_key k = { key, 0, mods, 0 };
     hxu_emit(a->code_body, HXU_EV_KEY_DOWN, &k, sizeof k);
 }
 
-static void do_save(app *a) { if (a->cur && a->cur->ok && !doc_save(a, a->cur)) app_status(a, DIAG_OK, "saved %s", a->cur->rel); code_changed(a); }
+static void do_save(app *a) { if (a->w->cur && a->w->cur->ok && !doc_save(a, a->w->cur)) app_status(a, DIAG_OK, "saved %s", a->w->cur->rel); code_changed(a); }
 static void do_save_all(app *a) {
     int n = docs_save_all(a);
     if (n >= 0) app_status(a, DIAG_OK, "saved %d file%s", n, n == 1 ? "" : "s");
     a->close_warned = 0;
     code_changed(a);
 }
-static void do_close(app *a) { if (a->cur) doc_close(a, a->cur); }
+static void do_close(app *a) { if (a->w->cur) doc_close(a, a->w->cur); }
 static void do_next_tab(app *a) { tabs_step(a, 1); }
 static void do_prev_tab(app *a) { tabs_step(a, -1); }
-static int many_open(app *a) { return a->ndocs > 1; }
+static int many_open(app *a) { return a->w->ndocs > 1; }
+static int many_projects(app *a) { return a->nprojs > 1; }
+static void do_next_project(app *a) { project_step(a, 1); }
+static void do_prev_project(app *a) { project_step(a, -1); }
 static void do_undo(app *a) { send_key(a, 'z', HXU_MOD_CTRL); }
 static void do_redo(app *a) { send_key(a, 'y', HXU_MOD_CTRL); }
 static void do_cut(app *a) { send_key(a, 'x', HXU_MOD_CTRL); }
@@ -212,30 +215,30 @@ static void do_clean(app *a) { app_run(a, "clean"); }
 static void do_test(app *a) { app_run(a, "test"); }
 static void do_debug_cfg(app *a) { app_set_config(a, "debug"); }
 static void do_release_cfg(app *a) { app_set_config(a, "release"); }
-static void do_toggle_cfg(app *a) { app_set_config(a, strcmp(a->config, "debug") ? "debug" : "release"); }
-static void do_pause(app *a) { dbg_pause(&a->dbg); }
-static void do_stop_debug(app *a) { dbg_stop(&a->dbg); }
-static void do_over(app *a) { dbg_next(&a->dbg); }
-static void do_into(app *a) { dbg_step_in(&a->dbg); }
-static void do_out(app *a) { dbg_step_out(&a->dbg); }
-static void do_clear_bps(app *a) { dbg_bp_clear(&a->dbg); hxu_invalidate(a->code_body); app_status(a, DIAG_NONE, "breakpoints removed"); }
-static void do_pane(app *a) { a->dbg_shown = !a->dbg_shown; app_relayout(a); }
+static void do_toggle_cfg(app *a) { app_set_config(a, strcmp(a->w->config, "debug") ? "debug" : "release"); }
+static void do_pause(app *a) { dbg_pause(&a->w->dbg); }
+static void do_stop_debug(app *a) { dbg_stop(&a->w->dbg); }
+static void do_over(app *a) { dbg_next(&a->w->dbg); }
+static void do_into(app *a) { dbg_step_in(&a->w->dbg); }
+static void do_out(app *a) { dbg_step_out(&a->w->dbg); }
+static void do_clear_bps(app *a) { dbg_bp_clear(&a->w->dbg); hxu_invalidate(a->code_body); app_status(a, DIAG_NONE, "breakpoints removed"); }
+static void do_pane(app *a) { a->w->dbg_shown = !a->w->dbg_shown; app_relayout(a); }
 
-static int has_doc(app *a) { return a->cur && a->cur->ok; }
-static int is_open(app *a) { return a->cur != NULL; }
-static int has_changes(app *a) { return a->cur && a->cur->ok && ed_modified(&a->cur->ed); }
+static int has_doc(app *a) { return a->w->cur && a->w->cur->ok; }
+static int is_open(app *a) { return a->w->cur != NULL; }
+static int has_changes(app *a) { return a->w->cur && a->w->cur->ok && ed_modified(&a->w->cur->ed); }
 static int any_changes(app *a) { return docs_modified(a) > 0; }
-static int idle(app *a) { return !a->running; }
-static int building(app *a) { return a->running != NULL; }
-static int can_debug(app *a) { return a->dbg.state == DBG_STOPPED || (!a->running && a->dbg.state == DBG_OFF); }
-static int stopped(app *a) { return a->dbg.state == DBG_STOPPED; }
-static int prog_running(app *a) { return a->dbg.state == DBG_RUNNING; }
-static int debugging(app *a) { return a->dbg.state != DBG_OFF; }
-static int has_bps(app *a) { return a->dbg.nbps > 0; }
-static int is_debug_cfg(app *a) { return !strcmp(a->config, "debug"); }
-static int is_release_cfg(app *a) { return !strcmp(a->config, "release"); }
-static int pane_shown(app *a) { return a->dbg_shown; }
-static const char *debug_label(app *a) { return a->dbg.state == DBG_STOPPED ? "Continue" : "Start Debugging"; }
+static int idle(app *a) { return !a->w->running; }
+static int building(app *a) { return a->w->running != NULL; }
+static int can_debug(app *a) { return a->w->dbg.state == DBG_STOPPED || (!a->w->running && a->w->dbg.state == DBG_OFF); }
+static int stopped(app *a) { return a->w->dbg.state == DBG_STOPPED; }
+static int prog_running(app *a) { return a->w->dbg.state == DBG_RUNNING; }
+static int debugging(app *a) { return a->w->dbg.state != DBG_OFF; }
+static int has_bps(app *a) { return a->w->dbg.nbps > 0; }
+static int is_debug_cfg(app *a) { return !strcmp(a->w->config, "debug"); }
+static int is_release_cfg(app *a) { return !strcmp(a->w->config, "release"); }
+static int pane_shown(app *a) { return a->w->dbg_shown; }
+static const char *debug_label(app *a) { return a->w->dbg.state == DBG_STOPPED ? "Continue" : "Start Debugging"; }
 
 enum { NOBIND = 0, BIND = 1 };
 #define C HXU_MOD_CTRL
@@ -269,6 +272,10 @@ static const cmd CMDS[] = {
     { "next_tab2", NULL, NULL, 0, BIND, HXU_KEY_PAGE_DOWN, C, do_next_tab, many_open, NULL, NULL },
     { "prev_tab2", NULL, NULL, 0, BIND, HXU_KEY_PAGE_UP, C, do_prev_tab, many_open, NULL, NULL },
     { "trash", "Move File to Trash...", NULL, 0, NOBIND, 0, 0, dialog_trash_file, has_doc, NULL, NULL },
+    { "open_project", "Open Project...", "Ctrl+Shift+O", 0, BIND, 'o', C | S, project_open_dialog, NULL, NULL, NULL },
+    { "close_project", "Close Project", NULL, 0, NOBIND, 0, 0, project_close_shown, many_projects, NULL, NULL },
+    { "next_project", "Next Project", "Ctrl+Shift+PageDown", 0, BIND, HXU_KEY_PAGE_DOWN, C | S, do_next_project, many_projects, NULL, NULL },
+    { "prev_project", "Previous Project", "Ctrl+Shift+PageUp", 0, BIND, HXU_KEY_PAGE_UP, C | S, do_prev_project, many_projects, NULL, NULL },
     { "quit", "Quit", "Ctrl+Q", 0, BIND, 'q', C, app_quit, NULL, NULL, NULL },
 
     { "undo", "Undo", "Ctrl+Z", 0, NOBIND, 0, 0, do_undo, has_doc, NULL, NULL },
@@ -341,8 +348,8 @@ int chrome_key(app *a, const hxu_key *k) {
 
 static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 #define NBAR 4
-static const char *const MENUS[NBAR][24] = {
-    { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "quit", NULL },
+static const char *const MENUS[NBAR][32] = {
+    { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "open_project", "close_project", "next_project", "prev_project", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
     { "build", "rebuild", "clean", "-", "test", "-", "stop_build", "-", "cfg_debug", "cfg_release", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
@@ -437,7 +444,7 @@ static void add_cmd_item(mitem *m, int *n, app *a, const cmd *c) {
 }
 
 void menu_bar_open(app *a, int i) {
-    mitem m[24];
+    mitem m[32];
     int n = 0;
     for (int j = 0; MENUS[i][j]; j++) {
         if (!strcmp(MENUS[i][j], "-")) m[n++] = (mitem){ NULL, NULL, -1, 0, 1, NULL, NULL };
@@ -550,9 +557,7 @@ static void menubar_draw(hxu_surface *s, hxu_canvas *c) {
             hxu_fill(c, (hxu_rect){ x - HXU_DP(4), HXU_DP(3), w + HXU_DP(12), b.h - HXU_DP(6) }, HXU_DP(4), i == a->menu_bar ? C_SEL : C_HOVER);
         hxu_draw_text(c, a->sans, a->fs, x + HXU_DP(2), (b.h + a->ascent) / 2 - HXU_DP(1), BAR[i], -1, C_TEXT);
     }
-    const char *name = a->proj.name;
-    hxu_unit w = text_width(a->sans, a->fs, name);
-    hxu_draw_text(c, a->sans, a->fs, b.w - w - HXU_DP(14), (b.h + a->ascent) / 2 - HXU_DP(1), name, -1, C_DIM);
+
 }
 
 static int menubar_on(hxu_surface *s, hxu_event *e) {
@@ -633,7 +638,7 @@ static void cfg_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_rect r = hxu_bounds(s);
     hxu_fill(c, r, HXU_DP(5), a->cfg_hover ? C_HOVER : C_BG);
     hxu_stroke(c, r, HXU_DP(5), HXU_DP(1), C_LINE);
-    hxu_draw_text(c, a->sans, a->fs, HXU_DP(10), (r.h + a->ascent) / 2 - HXU_DP(1), a->config, -1, C_ACCENT);
+    hxu_draw_text(c, a->sans, a->fs, HXU_DP(10), (r.h + a->ascent) / 2 - HXU_DP(1), a->w->config, -1, C_ACCENT);
     hxu_unit cx = r.w - HXU_DP(13), cy = r.h / 2;
     hxu_line(c, cx - HXU_DP(4), cy - HXU_DP(2), cx, cy + HXU_DP(2), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
     hxu_line(c, cx, cy + HXU_DP(2), cx + HXU_DP(4), cy - HXU_DP(2), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
@@ -653,7 +658,7 @@ static int cfg_on(hxu_surface *s, hxu_event *e) {
         m[0].label = "debug";
         m[1].label = "release";
         hxu_rect r = hxu_layout_rect(s);
-        menu_popup(a, r.x, MENUBAR_H + r.y + r.h + HXU_DP(2), m, n);
+        menu_popup(a, r.x, TOOLBAR_Y + r.y + r.h + HXU_DP(2), m, n);
         return 1;
     }
     }
@@ -704,7 +709,7 @@ void chrome_tick(app *a, uint64_t now) {
     snprintf(a->tip_text, sizeof a->tip_text, "%s%s%s%s", label, keys ? "  (" : "", keys ? keys : "", keys ? ")" : "");
     hxu_rect r = hxu_layout_rect(a->tip_for);
     hxu_unit w = text_width(a->sans, HXU_DP(12), a->tip_text) + HXU_DP(16), h = HXU_DP(24);
-    hxu_unit x = r.x, y = MENUBAR_H + r.y + r.h + HXU_DP(4);
+    hxu_unit x = r.x, y = TOOLBAR_Y + r.y + r.h + HXU_DP(4);
     hxu_rect root = hxu_bounds(hxu_root(a->ui));
     if (x + w > root.w - HXU_DP(4)) x = root.w - HXU_DP(4) - w;
     hxu_set_anchor(a->tip, HXU_PIN(0, 0), x, y, x + w, y + h);
@@ -722,7 +727,7 @@ void chrome_build(app *a) {
     a->menubar = hxu_surface_new(root, &(hxu_surface_desc){ .name = "menubar",
         .anchor = { 0, 0, 65536, 0 }, .b = MENUBAR_H, .draw = menubar_draw, .on = menubar_on, .user = a });
     a->toolbar = hxu_surface_new(root, &(hxu_surface_desc){ .name = "toolbar",
-        .anchor = { 0, 0, 65536, 0 }, .t = MENUBAR_H, .b = MENUBAR_H + TOOLBAR_H, .draw = toolbar_draw, .user = a });
+        .anchor = { 0, 0, 65536, 0 }, .t = TOOLBAR_Y, .b = TOOLBAR_Y + TOOLBAR_H, .draw = toolbar_draw, .user = a });
     hxu_unit x = HXU_DP(6), top = (TOOLBAR_H - BTN_H) / 2;
     a->ntools = 0;
     a->nseps = 0;

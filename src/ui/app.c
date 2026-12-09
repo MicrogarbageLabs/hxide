@@ -59,7 +59,10 @@ static int fonts(app *a) {
 void app_status(app *a, int kind, const char *fmt, ...) {
     va_list v;
     va_start(v, fmt);
-    vsnprintf(a->status_text, sizeof a->status_text, fmt, v);
+    int n = 0;
+    if (a->w && a->vis && a->w != a->vis)                /* from a background tab: which one */
+        n = snprintf(a->status_text, sizeof a->status_text, "%s: ", a->w->proj.name);
+    vsnprintf(a->status_text + n, sizeof a->status_text - (size_t)n, fmt, v);
     va_end(v);
     a->status_kind = kind;
     if (a->status) hxu_invalidate(a->status);
@@ -71,16 +74,16 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_fill(c, b, 0, C_PANEL);
     hxu_fill(c, (hxu_rect){ 0, 0, b.w, HXU_DP(1) }, 0, C_LINE);
     hxu_unit base = (b.h + a->ascent) / 2;
-    const ldiag *g = a->cur && a->cur->ok ? lang_diag_at(a->cur, a->cur->ed.cur.line, a->cur->ed.cur.col) : NULL;
+    const ldiag *g = a->w->cur && a->w->cur->ok ? lang_diag_at(a->w->cur, a->w->cur->ed.cur.line, a->w->cur->ed.cur.col) : NULL;
     hxu_unit left = g ? hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, g->msg, -1, g->severity == 1 ? C_ERROR : g->severity == 2 ? C_WARN : C_DIM)
                       : hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(10), base, a->status_text, -1,
                                       a->status_kind == DIAG_NONE ? C_DIM : diag_color(a->status_kind));
-    const char *pf = strrchr(a->proj.file, '/');
+    const char *pf = strrchr(a->w->proj.file, '/');
     char right[700], where[64] = "";
-    if (a->cur && a->cur->ok)
-        snprintf(where, sizeof where, "Ln %d, Col %d%s   ", a->cur->ed.cur.line + 1,
-                 ed_vis_col(&a->cur->ed, a->cur->ed.cur.line, a->cur->ed.cur.col) + 1, ed_modified(&a->cur->ed) ? "   unsaved" : "");
-    snprintf(right, sizeof right, "%s%s   %s", where, a->doc_rel ? a->doc_rel : "", pf ? pf + 1 : a->proj.file);
+    if (a->w->cur && a->w->cur->ok)
+        snprintf(where, sizeof where, "Ln %d, Col %d%s   ", a->w->cur->ed.cur.line + 1,
+                 ed_vis_col(&a->w->cur->ed, a->w->cur->ed.cur.line, a->w->cur->ed.cur.col) + 1, ed_modified(&a->w->cur->ed) ? "   unsaved" : "");
+    snprintf(right, sizeof right, "%s%s   %s", where, a->w->doc_rel ? a->w->doc_rel : "", pf ? pf + 1 : a->w->proj.file);
     hxu_unit w = text_width(a->sans, HXU_DP(12), right);
     if (HXU_DP(10) + left + HXU_DP(24) + w < b.w)       /* only where it fits */
         hxu_draw_text(c, a->sans, HXU_DP(12), b.w - w - HXU_DP(10), base, right, -1, C_FAINT);
@@ -89,8 +92,8 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
 /* ---- the configuration -------------------------------------------------------------- */
 
 void app_set_config(app *a, const char *cfg) {
-    a->config = strcmp(cfg, "release") ? "debug" : "release";
-    app_status(a, DIAG_NONE, "config: %s", a->config);
+    a->w->config = strcmp(cfg, "release") ? "debug" : "release";
+    app_status(a, DIAG_NONE, "config: %s", a->w->config);
     chrome_refresh(a);
     if (a->cfg_btn) hxu_invalidate(a->cfg_btn);
 }
@@ -128,7 +131,7 @@ static int split_on(hxu_surface *s, hxu_event *e) {
         } else if (vertical) {
             a->tree_w = p->gx - SPLIT / 2;
             if (a->tree_w < HXU_DP(120)) a->tree_w = HXU_DP(120);
-            if (a->tree_w > root.w - HXU_DP(200) - (a->dbg_shown ? a->dbg_w : 0)) a->tree_w = root.w - HXU_DP(200) - (a->dbg_shown ? a->dbg_w : 0);
+            if (a->tree_w > root.w - HXU_DP(200) - (a->w->dbg_shown ? a->dbg_w : 0)) a->tree_w = root.w - HXU_DP(200) - (a->w->dbg_shown ? a->dbg_w : 0);
         } else {
             a->out_h = root.h - STATUS_H - p->gy - SPLIT / 2;
             if (a->out_h < HXU_DP(60)) a->out_h = HXU_DP(60);
@@ -142,7 +145,7 @@ static int split_on(hxu_surface *s, hxu_event *e) {
 }
 
 void app_relayout(app *a) {
-    hxu_unit tw = a->tree_w, oh = a->out_h, dw = a->dbg_shown ? a->dbg_w : 0, rw = dw ? dw + SPLIT : 0;
+    hxu_unit tw = a->tree_w, oh = a->out_h, dw = a->w->dbg_shown ? a->dbg_w : 0, rw = dw ? dw + SPLIT : 0;
     hxu_set_anchor(a->tree_pane, (hxu_anchor){ 0, 0, 0, 65536 }, 0, TOP_H, tw, -STATUS_H);
     hxu_set_anchor(a->vsplit, (hxu_anchor){ 0, 0, 0, 65536 }, tw, TOP_H, tw + SPLIT, -STATUS_H);
     hxu_set_anchor(a->code_pane, HXU_STRETCH, tw + SPLIT, TOP_H, -rw, -(STATUS_H + oh + SPLIT));
@@ -168,15 +171,15 @@ void app_relayout(app *a) {
 
 void app_open(app *a, const char *rel, int line) {
     /* a path the compiler gave in full, inside the project: the project's name for it */
-    size_t rn = strlen(a->proj.root);
-    if (rel[0] == '/' && !strncmp(rel, a->proj.root, rn) && rel[rn] == '/') rel += rn + 1;
+    size_t rn = strlen(a->w->proj.root);
+    if (rel[0] == '/' && !strncmp(rel, a->w->proj.root, rn) && rel[rn] == '/') rel += rn + 1;
     doc *d = doc_open(a, rel);
-    d->used = ++a->use_clock;
-    a->cur = d;
-    a->doc_rel = d->rel;
-    free(a->selected);
-    a->selected = xstrdup(rel);
-    ftree_reveal(a->tree, rel);
+    d->used = ++a->w->use_clock;
+    a->w->cur = d;
+    a->w->doc_rel = d->rel;
+    free(a->w->selected);
+    a->w->selected = xstrdup(rel);
+    ftree_reveal(a->w->tree, rel);
     tree_refresh(a);
     d->mark_line = line;
     if (line > 0 && d->ok) {
@@ -187,22 +190,22 @@ void app_open(app *a, const char *rel, int line) {
     hxu_focus(a->code_body);
     code_changed(a);
     tabs_reveal(a);
-    char *title = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", rel, a->proj.name);
+    char *title = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", rel, a->w->proj.name);
     hxu_window_title(a->ui, title);
     free(title);
 }
 
 void app_toggle_exclude(app *a, const char *rel) {
-    int now = proj_classify(&a->proj, rel);
+    int now = proj_classify(&a->w->proj, rel);
     char err[512] = "";
-    if (proj_set_excluded(&a->proj, rel, now != FILE_EXCLUDED, err, sizeof err)) {
+    if (proj_set_excluded(&a->w->proj, rel, now != FILE_EXCLUDED, err, sizeof err)) {
         app_status(a, DIAG_ERROR, "%s", err);
-        if (!a->proj.file) { fprintf(stderr, "hxide: %s\n", err); hxu_quit(a->ui, 1); }
+        if (!a->w->proj.file) { fprintf(stderr, "hxide: %s\n", err); hxu_quit(a->ui, 1); }
         return;
     }
-    ftree_classify(a->tree, &a->proj);
+    ftree_classify(a->w->tree, &a->w->proj);
     tree_refresh(a);
-    int k = proj_classify(&a->proj, rel);
+    int k = proj_classify(&a->w->proj, rel);
     app_status(a, DIAG_NONE, "%s is %s", rel, k == FILE_EXCLUDED ? "excluded" : k == FILE_TEST ? "built as a test" : "built");
 }
 
@@ -213,81 +216,90 @@ void app_toggle_exclude(app *a, const char *rel) {
 
 static void drain(hxu *ui, void *arg);
 
-static void *reader(void *arg) {
-    app *a = arg;
+static void *reader(void *arg) {                     /* its own project's: not the shown one's */
+    ws *w = arg;
     char chunk[8192];
     for (;;) {
-        ssize_t n = read(a->out_fd, chunk, sizeof chunk);
+        ssize_t n = read(w->out_fd, chunk, sizeof chunk);
         if (n < 0 && errno == EINTR) continue;
-        pthread_mutex_lock(&a->mtx);
-        if (n > 0) buf_add(&a->pending, chunk, (size_t)n);
+        pthread_mutex_lock(&w->mtx);
+        if (n > 0) buf_add(&w->pending, chunk, (size_t)n);
         else {
             int st = 0;
-            while (waitpid(a->pid, &st, 0) < 0 && errno == EINTR) { }
-            a->exit_status = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
-            a->eof = 1;
+            while (waitpid(w->pid, &st, 0) < 0 && errno == EINTR) { }
+            w->exit_status = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+            w->eof = 1;
         }
-        int post = !a->posted;
-        a->posted = 1;
-        pthread_mutex_unlock(&a->mtx);
-        if (post) while (hxu_post(a->ui, drain, a) < 0) usleep(1000);
+        int post = !w->posted;
+        w->posted = 1;
+        pthread_mutex_unlock(&w->mtx);
+        if (post) while (hxu_post(w->a->ui, drain, w) < 0) usleep(1000);
         if (n <= 0) break;
     }
     return NULL;
 }
 
+static void drain_in(app *a);
+
 static void drain(hxu *ui, void *arg) {
     (void)ui;
-    app *a = arg;
-    pthread_mutex_lock(&a->mtx);
-    buf_add(&a->partial, a->pending.s ? a->pending.s : "", a->pending.n);
-    a->pending.n = 0;
-    int eof = a->eof, status = a->exit_status;
-    a->posted = 0;
-    pthread_mutex_unlock(&a->mtx);
-    char *s = a->partial.s, *nl;
+    ws *w = arg;
+    ws *was = ws_enter(w->a, w);
+    drain_in(w->a);
+    ws_leave(w->a, was);
+}
+
+static void drain_in(app *a) {
+    pthread_mutex_lock(&a->w->mtx);
+    buf_add(&a->w->partial, a->w->pending.s ? a->w->pending.s : "", a->w->pending.n);
+    a->w->pending.n = 0;
+    int eof = a->w->eof, status = a->w->exit_status;
+    a->w->posted = 0;
+    pthread_mutex_unlock(&a->w->mtx);
+    char *s = a->w->partial.s, *nl;
     while (s && (nl = strchr(s, '\n'))) { *nl = 0; out_add(a, s); s = nl + 1; }
     size_t rest = s ? strlen(s) : 0;
     if (rest && eof) { out_add(a, s); rest = 0; }
-    if (s && s != a->partial.s) memmove(a->partial.s, s, rest + 1);
-    a->partial.n = rest;
+    if (s && s != a->w->partial.s) memmove(a->w->partial.s, s, rest + 1);
+    a->w->partial.n = rest;
     if (!eof) return;
 
-    pthread_join(a->reader, NULL);
-    close(a->out_fd);
+    pthread_join(a->w->reader, NULL);
+    close(a->w->out_fd);
     int errors = 0, warnings = 0;                       /* each place once: a failure is shown more than once */
-    for (int i = 0; i < a->nout; i++) {
-        const diag *d = &a->out[i].d;
+    for (int i = 0; i < a->w->nout; i++) {
+        const diag *d = &a->w->out[i].d;
         int bad = d->kind == DIAG_ERROR || d->kind == DIAG_FAIL, warn = d->kind == DIAG_WARNING;
         if (!bad && !warn) continue;
         int seen = 0;
         for (int j = 0; j < i && !seen && d->line; j++)
-            seen = a->out[j].d.line == d->line && !strcmp(a->out[j].d.file, d->file) &&
-                   (a->out[j].d.kind == DIAG_WARNING) == warn;
+            seen = a->w->out[j].d.line == d->line && !strcmp(a->w->out[j].d.file, d->file) &&
+                   (a->w->out[j].d.kind == DIAG_WARNING) == warn;
         if (seen) continue;
         errors += bad;
         warnings += warn;
     }
-    const char *what = a->running;
-    if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, a->config, warnings ? " (with warnings)" : "");
-    else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, a->config);
-    else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, a->config, errors, errors == 1 ? "" : "s");
+    const char *what = a->w->running;
+    if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, a->w->config, warnings ? " (with warnings)" : "");
+    else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, a->w->config);
+    else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, a->w->config, errors, errors == 1 ? "" : "s");
     out_add(a, "");
-    free(a->running);
-    a->running = NULL;
-    a->pid = 0;
-    a->eof = 0;
+    free(a->w->running);
+    a->w->running = NULL;
+    a->w->pid = 0;
+    a->w->eof = 0;
     chrome_refresh(a);
-    fnode *t = ftree_scan(&a->proj, a->tree);           /* files may have come or gone */
-    ftree_free(a->tree);
-    a->tree = t;
+    fnode *t = ftree_scan(&a->w->proj, a->w->tree);           /* files may have come or gone */
+    ftree_free(a->w->tree);
+    a->w->tree = t;
     tree_refresh(a);
     browser_refresh(a);
+    projects_changed(a);
     debug_built(a, status == 0);
 }
 
 void app_run(app *a, const char *cmd) {
-    if (a->running) { app_status(a, DIAG_WARNING, "%s is still running (Esc stops it)", a->running); return; }
+    if (a->w->running) { app_status(a, DIAG_WARNING, "%s is still running (Esc stops it)", a->w->running); return; }
     if (strcmp(cmd, "clean") && docs_save_all(a) < 0) return;   /* what's built is what's on screen */
     int fd[2];
     if (pipe(fd)) { app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
@@ -300,49 +312,56 @@ void app_run(app *a, const char *cmd) {
         close(fd[0]); close(fd[1]);
         int null = open("/dev/null", O_RDONLY);
         if (null >= 0) { dup2(null, 0); close(null); }
-        execl("/proc/self/exe", "hxide", "-p", a->proj.file, cmd, a->config, (char *)NULL);
+        execl("/proc/self/exe", "hxide", "-p", a->w->proj.file, cmd, a->w->config, (char *)NULL);
         fprintf(stderr, "hxide: can't run itself: %s\n", strerror(errno));
         _exit(127);
     }
     setpgid(pid, pid);
     close(fd[1]);
     fcntl(fd[0], F_SETFD, FD_CLOEXEC);
-    a->pid = pid;
-    a->out_fd = fd[0];
-    a->running = xstrdup(cmd);
+    a->w->pid = pid;
+    a->w->out_fd = fd[0];
+    a->w->running = xstrdup(cmd);
     out_clear(a);
     char line[300];
-    snprintf(line, sizeof line, "$ hxide %s %s", cmd, a->config);
+    snprintf(line, sizeof line, "$ hxide %s %s", cmd, a->w->config);
     out_add(a, line);
-    app_status(a, DIAG_NONE, "%s %s...", cmd, a->config);
+    app_status(a, DIAG_NONE, "%s %s...", cmd, a->w->config);
     chrome_refresh(a);
-    if (pthread_create(&a->reader, NULL, reader, a)) {
+    if (pthread_create(&a->w->reader, NULL, reader, a->w)) {
         kill(-pid, SIGKILL);
         app_status(a, DIAG_ERROR, "can't start a thread");
     }
 }
 
 void app_stop(app *a) {
-    if (a->running && a->pid > 0) kill(-a->pid, SIGTERM);
+    if (a->w->running && a->w->pid > 0) kill(-a->w->pid, SIGTERM);
 }
 
 /* ---- keys ------------------------------------------------------------------------------------ */
 
 /* quitting with unsaved files: the first try says so, the second quits */
 static int may_quit(app *a) {
-    int n = docs_modified(a);
+    int n = 0;
+    for (int i = 0; i < a->nprojs; i++) { ws *was = ws_enter(a, a->projs[i]); n += docs_modified(a); ws_leave(a, was); }
     if (!n || a->close_warned) return 1;
     a->close_warned = 1;
     app_status(a, DIAG_WARNING, "%d file%s not saved: Ctrl+Shift+S saves all; close again to quit without saving", n, n == 1 ? "" : "s");
     return 0;
 }
 
-void app_quit(app *a) { if (may_quit(a)) { app_stop(a); hxu_quit(a->ui, 0); } }
+void app_quit(app *a) { if (may_quit(a)) hxu_quit(a->ui, 0); }
 
 static int root_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
-    if (e->type == HXU_EV_WAKE) { uint64_t t = *(uint64_t *)e->data; caret_wake(a, t); lang_tick(a, t); chrome_tick(a, t); return 1; }
-    if (e->type == HXU_EV_CLOSE) { if (!may_quit(a)) return 1; app_stop(a); return 0; }   /* unhandled: quit */
+    if (e->type == HXU_EV_WAKE) {
+        uint64_t t = *(uint64_t *)e->data;
+        caret_wake(a, t);
+        for (int i = 0; i < a->nprojs; i++) { ws *was = ws_enter(a, a->projs[i]); lang_tick(a, t); ws_leave(a, was); }
+        chrome_tick(a, t);
+        return 1;
+    }
+    if (e->type == HXU_EV_CLOSE) { if (!may_quit(a)) return 1; return 0; }   /* unhandled: quit */
     if (e->type != HXU_EV_KEY_DOWN || e->phase == HXU_PHASE_CAPTURE) return 0;
     hxu_key *k = e->data;
     int shift = (k->mods & HXU_MOD_SHIFT) != 0;
@@ -351,20 +370,20 @@ static int root_on(hxu_surface *s, hxu_event *e) {
         if (!a->find_open) find_show(a, 0);
         else {
             char *needle = ed_text(&a->find.ed, NULL);
-            if (*needle && a->cur && a->cur->ok) { ed_find(&a->cur->ed, needle, a->find_flags | (shift ? FIND_BACK : 0)); code_changed(a); }
+            if (*needle && a->w->cur && a->w->cur->ok) { ed_find(&a->w->cur->ed, needle, a->find_flags | (shift ? FIND_BACK : 0)); code_changed(a); }
             free(needle);
             hxu_invalidate(a->find_bar);
         }
         return 1;
     }
-    if (k->key == HXU_KEY_ESCAPE && a->find_open && !a->running) { find_hide(a); return 1; }
-    if (k->key == HXU_KEY_ESCAPE && a->running) { app_stop(a); return 1; }
+    if (k->key == HXU_KEY_ESCAPE && a->find_open && !a->w->running) { find_hide(a); return 1; }
+    if (k->key == HXU_KEY_ESCAPE && a->w->running) { app_stop(a); return 1; }
     if (k->key == HXU_KEY_F1 + 3 || (k->key == HXU_KEY_F1 + 7 && !(k->mods & HXU_MOD_CTRL))) {   /* F4 / F8: the next error */
-        for (int i = 0; i < a->nout; i++) {
-            int at = (a->out_hover + 1 + i) % a->nout;
-            if (a->out[at].d.line > 0 && (a->out[at].d.kind == DIAG_ERROR || a->out[at].d.kind == DIAG_FAIL)) {
+        for (int i = 0; i < a->w->nout; i++) {
+            int at = (a->out_hover + 1 + i) % a->w->nout;
+            if (a->w->out[at].d.line > 0 && (a->w->out[at].d.kind == DIAG_ERROR || a->w->out[at].d.kind == DIAG_FAIL)) {
                 a->out_hover = at;
-                app_open(a, a->out[at].d.file, a->out[at].d.line);
+                app_open(a, a->w->out[at].d.file, a->w->out[at].d.line);
                 return 1;
             }
         }
@@ -400,11 +419,8 @@ static hxu_surface *pane(app *a, const char *name) {
 int ui_main(const char *project_path, int argc, char **argv) {
     app *a = xmalloc(sizeof *a);
     memset(a, 0, sizeof *a);
-    char err[1024];
-    if (proj_load(project_path, &a->proj, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); free(a); return 2; }
-    a->config = "debug";
-    const char *open_rel = NULL, *run = NULL, *replay = NULL;
-    strv breaks = { 0 }, watches = { 0 };
+    const char *open_rel = NULL, *run = NULL, *replay = NULL, *config = "debug";
+    strv breaks = { 0 }, watches = { 0 }, more = { 0 };
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--open") && i + 1 < argc) open_rel = argv[++i];
         else if (!strcmp(argv[i], "--run") && i + 1 < argc) run = argv[++i];
@@ -412,28 +428,40 @@ int ui_main(const char *project_path, int argc, char **argv) {
         else if (!strcmp(argv[i], "--replay") && i + 1 < argc) replay = argv[++i];
         else if (!strcmp(argv[i], "--break") && i + 1 < argc) sv_push(&breaks, argv[++i]);
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) sv_push(&watches, argv[++i]);
-        else if (!strcmp(argv[i], "release") || !strcmp(argv[i], "debug")) a->config = argv[i];
-        else { fprintf(stderr, "hxide: unknown option '%s'\n", argv[i]); proj_free(&a->proj); free(a); return 2; }
+        else if (!strcmp(argv[i], "--project") && i + 1 < argc) sv_push(&more, argv[++i]);
+        else if (!strcmp(argv[i], "release") || !strcmp(argv[i], "debug")) config = argv[i];
+        else { fprintf(stderr, "hxide: unknown option '%s'\n", argv[i]); free(a); return 2; }
     }
-    if (chdir(a->proj.root)) { perror(a->proj.root); return 2; }
-    char *title = xprintf("%s - hxide", a->proj.name);
+    signal(SIGPIPE, SIG_IGN);
+    char err[1024];
+    char cwd[4096];
+    if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
+    for (int i = -1; i < more.n; i++) {                  /* the project, then any more (each a tab) */
+        char *path = i < 0 ? xstrdup(project_path) : more.v[i][0] == '/' ? xstrdup(more.v[i]) : xprintf("%s/%s", cwd, more.v[i]);
+        if (chdir(cwd)) { }
+        ws *w = ws_open(a, path, err, sizeof err);
+        free(path);
+        if (!w) { fprintf(stderr, "hxide: %s\n", err); projects_free(a); free(a); sv_free(&more); return 2; }
+        w->config = config;
+    }
+    sv_free(&more);
+    a->vis = a->w = a->projs[0];
+    if (chdir(a->w->proj.root)) { perror(a->w->proj.root); return 2; }
+    char *title = xprintf("%s - hxide", a->w->proj.name);
     a->ui = hxu_open(&(hxu_desc){ .title = title, .width = HXU_DP(1200), .height = HXU_DP(780),
                                   .background = C_BG, .glyph_atlas = 2048 });
     free(title);
-    if (!a->ui) { fprintf(stderr, "hxide: can't open a window (no display?)\n"); proj_free(&a->proj); free(a); return 2; }
+    if (!a->ui) { fprintf(stderr, "hxide: can't open a window (no display?)\n"); projects_free(a); free(a); return 2; }
     if (fonts(a)) { hxu_close(a->ui); return 2; }
-    pthread_mutex_init(&a->mtx, NULL);
-    signal(SIGPIPE, SIG_IGN);
 
     a->tree_w = HXU_DP(260);
     a->out_h = HXU_DP(220);
     a->dbg_w = HXU_DP(340);
-    dview_init(a);
-    a->tree = ftree_scan(&a->proj, NULL);
     hxu_surface *root = hxu_root(a->ui);
     hxu_set_user(root, a);
     hxu_set_handler(root, root_on);
     chrome_build(a);
+    projects_build(a);
     a->tree_pane = pane(a, "files");
     a->code_pane = pane(a, "editor");
     a->out_pane = pane(a, "out");
@@ -455,8 +483,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
     hxu_raise(a->tip);
     app_relayout(a);
     strv srcs = { 0 }, tests = { 0 };
-    proj_scan(&a->proj, &srcs, &tests, NULL);
-    app_status(a, DIAG_NONE, "%s: %d sources, %d tests", a->proj.name, srcs.n + a->proj.extern_src.n, tests.n);
+    proj_scan(&a->w->proj, &srcs, &tests, NULL);
+    app_status(a, DIAG_NONE, "%s: %d sources, %d tests", a->w->proj.name, srcs.n + a->w->proj.extern_src.n, tests.n);
     sv_free(&srcs); sv_free(&tests);
     for (int i = 0; i < 2; i++) hxu_step(a->ui, 0);      /* laid out before scrolling to anything */
     if (open_rel) {
@@ -466,17 +494,18 @@ int ui_main(const char *project_path, int argc, char **argv) {
         app_open(a, r, line);
         free(r);
     }
-    lang_start(a);
+    for (int i = 0; i < a->nprojs; i++) { ws *was = ws_enter(a, a->projs[i]); lang_start(a); ws_leave(a, was); }
+    project_show(a, a->vis);
     for (int i = 0; i < breaks.n; i++) {                 /* FILE:LINE */
         char *colon = strrchr(breaks.v[i], ':');
         if (!colon) continue;
         *colon = 0;
         char *path = doc_real_path(a, breaks.v[i]);
-        if (dbg_bp_find(&a->dbg, path, atoi(colon + 1)) < 0) dbg_bp_toggle(&a->dbg, path, atoi(colon + 1));
+        if (dbg_bp_find(&a->w->dbg, path, atoi(colon + 1)) < 0) dbg_bp_toggle(&a->w->dbg, path, atoi(colon + 1));
         free(path);
     }
-    for (int i = 0; i < watches.n; i++) dbg_watch_add(&a->dbg, watches.v[i]);
-    if (watches.n) { a->dbg_shown = 1; app_relayout(a); }
+    for (int i = 0; i < watches.n; i++) dbg_watch_add(&a->w->dbg, watches.v[i]);
+    if (watches.n) { a->w->dbg_shown = 1; app_relayout(a); }
     sv_free(&breaks); sv_free(&watches);
     if (run && !strcmp(run, "debug")) debug_start(a);
     else if (run) app_run(a, run);
@@ -490,8 +519,14 @@ int ui_main(const char *project_path, int argc, char **argv) {
     if (a->shot) {                                       /* run until idle, then a picture */
         int idle = 0;
         while (hxu_step(a->ui, 0) && idle < 5) {
-            int busy_lsp = a->lsp && lsp_alive(a->lsp) && (!lsp_ready(a->lsp) || a->comp_waiting || a->def_id || a->sync_due);
-            idle = a->running || hxu_replaying(a->ui) || busy_lsp || debug_busy(a) || a->tip_due ? 0 : idle + 1;
+            int busy = hxu_replaying(a->ui) || a->tip_due;
+            for (int i = 0; i < a->nprojs; i++) {         /* every project, shown or not */
+                ws *w = a->projs[i], *was = ws_enter(a, w);
+                busy |= w->running || debug_busy(a) ||
+                        (w->lsp && lsp_alive(w->lsp) && (!lsp_ready(w->lsp) || w->comp_waiting || w->def_id || w->sync_due));
+                ws_leave(a, was);
+            }
+            idle = busy ? 0 : idle + 1;
             hxu_wake_at(a->ui, hxu_time_us(a->ui) + 20000);
             hxu_step(a->ui, 1);
         }
@@ -500,28 +535,15 @@ int ui_main(const char *project_path, int argc, char **argv) {
     } else {
         rc = hxu_run(a->ui);
     }
-    app_stop(a);
-    if (a->running) { pthread_join(a->reader, NULL); close(a->out_fd); }
-    lang_stop(a);
-    lang_free(a);
-    dview_free(a);
+    projects_free(a);                                    /* builds, clangd and debuggers stop; sessions saved */
     browser_free(a);
     dialog_free(a);
     chrome_free(a);
-    out_clear(a);
-    free(a->out);
-    free(a->rows);
-    ftree_free(a->tree);
-    docs_free(a);
-    ed_free(&a->find.ed); ed_free(&a->repl.ed);
-    free(a->selected); free(a->running);
-    buf_free(&a->pending); buf_free(&a->partial);
+    ed_free(&a->find.ed); ed_free(&a->repl.ed); ed_free(&a->watch.ed);
     if (a->sans != a->mono) hxu_font_free(a->sans);
     hxu_font_free(a->mono);
     hxu_close(a->ui);
     free(a->mono_ttf); free(a->sans_ttf);
-    pthread_mutex_destroy(&a->mtx);
-    proj_free(&a->proj);
     free(a);
     return rc;
 }

@@ -70,7 +70,7 @@ static void load(app *a, bnode *n, const strv *open) {
     struct dirent *e;
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        if (e->d_name[0] == '.' && !a->bro_hidden) continue;
+        if (e->d_name[0] == '.' && !a->w->bro_hidden) continue;
         char *full = strcmp(n->path, "/") ? xprintf("%s/%s", n->path, e->d_name) : xprintf("/%s", e->d_name);
         struct stat st;
         int dir = !stat(full, &st) && S_ISDIR(st.st_mode);
@@ -91,69 +91,69 @@ static void open_paths(bnode *n, strv *out) {
 
 static void rows_of(app *a, bnode *n) {
     for (int i = 0; i < n->nkids; i++) {
-        if (a->bro_nrows == a->bro_cap) { a->bro_cap = a->bro_cap ? a->bro_cap * 2 : 64; a->bro_rows = xrealloc(a->bro_rows, sizeof *a->bro_rows * (size_t)a->bro_cap); }
-        a->bro_rows[a->bro_nrows++] = n->kids[i];
+        if (a->w->bro_nrows == a->w->bro_cap) { a->w->bro_cap = a->w->bro_cap ? a->w->bro_cap * 2 : 64; a->w->bro_rows = xrealloc(a->w->bro_rows, sizeof *a->w->bro_rows * (size_t)a->w->bro_cap); }
+        a->w->bro_rows[a->w->bro_nrows++] = n->kids[i];
         if (n->kids[i]->is_dir && n->kids[i]->expanded) rows_of(a, n->kids[i]);
     }
 }
 
-static hxu_unit list_h(app *a) { return a->bro_nrows * a->row_h + PAD; }
+static hxu_unit list_h(app *a) { return a->w->bro_nrows * a->row_h + PAD; }
 
-static void rows(app *a) {
-    a->bro_nrows = 0;
-    if (a->bro_root) rows_of(a, a->bro_root);
+void browser_rows(app *a) {
+    a->w->bro_nrows = 0;
+    if (a->w->bro_root) rows_of(a, a->w->bro_root);
     if (a->bro_body) {
-        scroll_by(&a->bro_scroll, 0, 0, list_h(a), hxu_bounds(a->bro_body).h);
+        scroll_by(&a->w->bro_scroll, 0, 0, list_h(a), hxu_bounds(a->bro_body).h);
         hxu_invalidate(a->bro_body);
     }
     if (a->bro_head) hxu_invalidate(a->bro_head);
 }
 
 void browser_refresh(app *a) {                      /* read it all again, keeping open folders open */
-    if (!a->bro_root) return;
+    if (!a->w->bro_root) return;
     strv open = { 0 };
-    open_paths(a->bro_root, &open);
-    load(a, a->bro_root, &open);
+    open_paths(a->w->bro_root, &open);
+    load(a, a->w->bro_root, &open);
     sv_free(&open);
-    rows(a);
+    browser_rows(a);
 }
 
 void browser_set_root(app *a, const char *path) {
     strv open = { 0 };
-    if (a->bro_root) { open_paths(a->bro_root, &open); bnode_free(a->bro_root); }
+    if (a->w->bro_root) { open_paths(a->w->bro_root, &open); bnode_free(a->w->bro_root); }
     char *real = realpath(path, NULL);
     const char *p = real ? real : path;
     const char *slash = strrchr(p, '/');
-    a->bro_root = bnode_new(slash && slash[1] ? slash + 1 : p, p, 1, -1);
-    a->bro_root->expanded = 1;
-    load(a, a->bro_root, &open);
+    a->w->bro_root = bnode_new(slash && slash[1] ? slash + 1 : p, p, 1, -1);
+    a->w->bro_root->expanded = 1;
+    load(a, a->w->bro_root, &open);
     sv_free(&open);
     free(real);
-    a->bro_scroll = 0;
-    rows(a);
+    a->w->bro_scroll = 0;
+    browser_rows(a);
 }
 
 /* ---- what a change on disk means for the rest --------------------------------------------- */
 
 static void changed_on_disk(app *a) {
     browser_refresh(a);
-    fnode *t = ftree_scan(&a->proj, a->tree);           /* the project explorer too */
-    ftree_free(a->tree);
-    a->tree = t;
+    fnode *t = ftree_scan(&a->w->proj, a->w->tree);           /* the project explorer too */
+    ftree_free(a->w->tree);
+    a->w->tree = t;
     tree_refresh(a);
 }
 
 static char *rel_of(app *a, const char *abs) {      /* the project's name for it, or the path */
-    size_t rn = strlen(a->proj.root);
-    if (!strncmp(abs, a->proj.root, rn) && abs[rn] == '/') return xstrdup(abs + rn + 1);
+    size_t rn = strlen(a->w->proj.root);
+    if (!strncmp(abs, a->w->proj.root, rn) && abs[rn] == '/') return xstrdup(abs + rn + 1);
     return xstrdup(abs);
 }
 
 /* Open files in what moved from old to new follow it, and so do breakpoints. */
 static void moved(app *a, const char *old, const char *new_) {
     size_t on = strlen(old);
-    for (int i = 0; i < a->ndocs; i++) {
-        doc *d = a->docs[i];
+    for (int i = 0; i < a->w->ndocs; i++) {
+        doc *d = a->w->docs[i];
         if (!d->abs || strncmp(d->abs, old, on) || (d->abs[on] != '/' && d->abs[on])) continue;
         char *abs = xprintf("%s%s", new_, d->abs + on);
         lang_closed(a, d);
@@ -165,16 +165,16 @@ static void moved(app *a, const char *old, const char *new_) {
         d->lang = hl_lang(d->rel);                      /* a new extension may colour it otherwise */
         d->hl_valid = 0;
         lang_opened(a, d);
-        if (d == a->cur) {
-            a->doc_rel = d->rel;
-            free(a->selected);
-            a->selected = xstrdup(d->rel);
-            char *t = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", d->rel, a->proj.name);
+        if (d == a->w->cur) {
+            a->w->doc_rel = d->rel;
+            free(a->w->selected);
+            a->w->selected = xstrdup(d->rel);
+            char *t = xprintf("%s%s - %s - hxide", ed_modified(&d->ed) ? "* " : "", d->rel, a->w->proj.name);
             hxu_window_title(a->ui, t);
             free(t);
         }
     }
-    dbg_bp_move(&a->dbg, old, new_);
+    dbg_bp_move(&a->w->dbg, old, new_);
     if (a->tabs) hxu_invalidate(a->tabs);
     hxu_invalidate(a->code_body);
 }
@@ -291,19 +291,19 @@ static void m_build(app *a, void *arg) {
     hxu_invalidate(a->bro_body);
 }
 static void m_root_here(app *a, void *arg) { (void)arg; browser_set_root(a, target); }
-static void m_root_project(app *a, void *arg) { (void)arg; browser_set_root(a, a->proj.root); }
-static void m_hidden(app *a, void *arg) { (void)arg; a->bro_hidden = !a->bro_hidden; browser_refresh(a); }
+static void m_root_project(app *a, void *arg) { (void)arg; browser_set_root(a, a->w->proj.root); }
+static void m_hidden(app *a, void *arg) { (void)arg; a->w->bro_hidden = !a->w->bro_hidden; browser_refresh(a); }
 static void m_refresh(app *a, void *arg) { (void)arg; changed_on_disk(a); app_status(a, DIAG_NONE, "read the files again"); }
 
 void file_menu(app *a, const char *path, int is_dir, hxu_unit gx, hxu_unit gy, int in_browser) {
     free(target);
     target = xstrdup(path);
     target_dir = is_dir;
-    size_t rn = strlen(a->proj.root);
-    int in_root = !strncmp(path, a->proj.root, rn) && path[rn] == '/';
+    size_t rn = strlen(a->w->proj.root);
+    int in_root = !strncmp(path, a->w->proj.root, rn) && path[rn] == '/';
     char *rel = in_root ? xstrdup(path + rn + 1) : NULL;
     int buildable = rel && (is_dir || is_source_file(rel));
-    int excluded = rel && proj_classify(&a->proj, rel) == FILE_EXCLUDED;
+    int excluded = rel && proj_classify(&a->w->proj, rel) == FILE_EXCLUDED;
     char paste[64];
     snprintf(paste, sizeof paste, "Paste%s", a->fclip.n ? (a->fclip_cut ? " (move here)" : " (copy here)") : "");
     mitem m[24];
@@ -327,8 +327,8 @@ void file_menu(app *a, const char *path, int is_dir, hxu_unit gx, hxu_unit gy, i
     if (in_browser) {
         SEP();
         if (is_dir) ITEM("Browse From Here", NULL, 1, m_root_here);
-        ITEM("Browse the Project Folder", NULL, strcmp(a->bro_root->path, a->proj.root) != 0, m_root_project);
-        m[n++] = (mitem){ "Show Hidden Files", NULL, a->bro_hidden, 1, 0, m_hidden, NULL };
+        ITEM("Browse the Project Folder", NULL, strcmp(a->w->bro_root->path, a->w->proj.root) != 0, m_root_project);
+        m[n++] = (mitem){ "Show Hidden Files", NULL, a->w->bro_hidden, 1, 0, m_hidden, NULL };
         ITEM("Read Again", NULL, 1, m_refresh);
     }
 #undef ITEM
@@ -350,7 +350,7 @@ static void head_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_line(c, x + HXU_DP(5), cy + HXU_DP(5), x + HXU_DP(5), cy - HXU_DP(5), HXU_DP(1.5), HXU_CAP_ROUND, up);
     hxu_line(c, x + HXU_DP(1), cy - HXU_DP(1), x + HXU_DP(5), cy - HXU_DP(5), HXU_DP(1.5), HXU_CAP_ROUND, up);
     hxu_line(c, x + HXU_DP(9), cy - HXU_DP(1), x + HXU_DP(5), cy - HXU_DP(5), HXU_DP(1.5), HXU_CAP_ROUND, up);
-    const char *p = a->bro_root ? a->bro_root->path : "";
+    const char *p = a->w->bro_root ? a->w->bro_root->path : "";
     const char *home = getenv("HOME");
     char shown[1024];
     if (home && *home && !strncmp(p, home, strlen(home)) && (p[strlen(home)] == '/' || !p[strlen(home)]))
@@ -377,29 +377,29 @@ static int head_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_POINTER_MOVE: { int h = p->x < HXU_DP(24); if (h != a->bro_up_hover) { a->bro_up_hover = h; hxu_invalidate(s); } return 1; }
     case HXU_EV_LEAVE: a->bro_up_hover = 0; hxu_invalidate(s); return 1;
     case HXU_EV_POINTER_DOWN:
-        if (p->button == HXU_BUTTON_LEFT && p->x < HXU_DP(24) && a->bro_root && strcmp(a->bro_root->path, "/")) {
-            char *up = xstrdup(a->bro_root->path);
+        if (p->button == HXU_BUTTON_LEFT && p->x < HXU_DP(24) && a->w->bro_root && strcmp(a->w->bro_root->path, "/")) {
+            char *up = xstrdup(a->w->bro_root->path);
             char *slash = strrchr(up, '/');
             if (slash == up) slash[1] = 0; else *slash = 0;
             browser_set_root(a, up);
             free(up);
-        } else if (p->button == HXU_BUTTON_RIGHT && a->bro_root) file_menu(a, a->bro_root->path, 1, p->gx, p->gy, 1);
+        } else if (p->button == HXU_BUTTON_RIGHT && a->w->bro_root) file_menu(a, a->w->bro_root->path, 1, p->gx, p->gy, 1);
         return 1;
     }
     return 0;
 }
 
 static int row_at(app *a, hxu_unit y) {
-    int i = (y + a->bro_scroll - PAD / 2) / a->row_h;
-    return y + a->bro_scroll < PAD / 2 || i >= a->bro_nrows ? -1 : i;
+    int i = (y + a->w->bro_scroll - PAD / 2) / a->row_h;
+    return y + a->w->bro_scroll < PAD / 2 || i >= a->w->bro_nrows ? -1 : i;
 }
 
 static bnode *drop_folder(app *a, int row) {         /* dropped on a file: its folder */
-    if (row < 0) return a->bro_root;
-    bnode *n = a->bro_rows[row];
+    if (row < 0) return a->w->bro_root;
+    bnode *n = a->w->bro_rows[row];
     if (n->is_dir) return n;
-    for (int i = row - 1; i >= 0; i--) if (a->bro_rows[i]->is_dir && a->bro_rows[i]->depth < n->depth) return a->bro_rows[i];
-    return a->bro_root;
+    for (int i = row - 1; i >= 0; i--) if (a->w->bro_rows[i]->is_dir && a->w->bro_rows[i]->depth < n->depth) return a->w->bro_rows[i];
+    return a->w->bro_root;
 }
 
 static void body_draw(hxu_surface *s, hxu_canvas *c) {
@@ -407,14 +407,14 @@ static void body_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_rect b = hxu_bounds(s);
     hxu_fill(c, b, 0, C_PANEL);
     bnode *drop = a->bro_dragging ? drop_folder(a, a->bro_drop) : NULL;
-    for (int i = a->bro_scroll / a->row_h; i < a->bro_nrows; i++) {
-        hxu_unit y = i * a->row_h - a->bro_scroll + PAD / 2;
+    for (int i = a->w->bro_scroll / a->row_h; i < a->w->bro_nrows; i++) {
+        hxu_unit y = i * a->row_h - a->w->bro_scroll + PAD / 2;
         if (y > b.h) break;
-        bnode *n = a->bro_rows[i];
-        int shown = a->cur && a->cur->abs && !strcmp(a->cur->abs, n->path);
+        bnode *n = a->w->bro_rows[i];
+        int shown = a->w->cur && a->w->cur->abs && !strcmp(a->w->cur->abs, n->path);
         int cut = a->fclip_cut && sv_has(&a->fclip, n->path);
         if (drop == n) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, 0xFF2D4A33u);
-        else if (a->bro_sel && !strcmp(a->bro_sel, n->path) && hxu_focused(a->ui) == s) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
+        else if (a->w->bro_sel && !strcmp(a->w->bro_sel, n->path) && hxu_focused(a->ui) == s) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
         else if (shown) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, 0xFF2A3346u);
         else if (i == a->bro_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
         hxu_unit x = PAD + n->depth * INDENT, cy = y + a->row_h / 2;
@@ -439,7 +439,7 @@ static void body_draw(hxu_surface *s, hxu_canvas *c) {
     if (content > b.h) {
         hxu_unit h = (hxu_unit)((int64_t)b.h * b.h / content);
         if (h < HXU_DP(20)) h = HXU_DP(20);
-        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * a->bro_scroll / (content - b.h));
+        hxu_unit yy = (hxu_unit)((int64_t)(b.h - h) * a->w->bro_scroll / (content - b.h));
         hxu_fill(c, (hxu_rect){ b.w - HXU_DP(6), yy, HXU_DP(4), h }, HXU_DP(2), 0x60FFFFFFu);
     }
 }
@@ -447,24 +447,24 @@ static void body_draw(hxu_surface *s, hxu_canvas *c) {
 /* ---- input ---------------------------------------------------------------------------------- */
 
 static int sel_row(app *a) {
-    for (int i = 0; a->bro_sel && i < a->bro_nrows; i++) if (!strcmp(a->bro_rows[i]->path, a->bro_sel)) return i;
+    for (int i = 0; a->w->bro_sel && i < a->w->bro_nrows; i++) if (!strcmp(a->w->bro_rows[i]->path, a->w->bro_sel)) return i;
     return -1;
 }
 
 static void select_row(app *a, int i) {
-    if (i < 0 || i >= a->bro_nrows) return;
-    free(a->bro_sel);
-    a->bro_sel = xstrdup(a->bro_rows[i]->path);
+    if (i < 0 || i >= a->w->bro_nrows) return;
+    free(a->w->bro_sel);
+    a->w->bro_sel = xstrdup(a->w->bro_rows[i]->path);
     hxu_unit y = i * a->row_h, view = hxu_bounds(a->bro_body).h;     /* in view */
-    if (y < a->bro_scroll) a->bro_scroll = y;
-    if (y + a->row_h + PAD > a->bro_scroll + view) a->bro_scroll = y + a->row_h + PAD - view;
+    if (y < a->w->bro_scroll) a->w->bro_scroll = y;
+    if (y + a->row_h + PAD > a->w->bro_scroll + view) a->w->bro_scroll = y + a->row_h + PAD - view;
     hxu_invalidate(a->bro_body);
 }
 
 static void toggle(app *a, bnode *n) {
     n->expanded = !n->expanded;
     if (n->expanded && !n->loaded) load(a, n, NULL);
-    rows(a);
+    browser_rows(a);
 }
 
 static void activate(app *a, bnode *n) {
@@ -474,19 +474,19 @@ static void activate(app *a, bnode *n) {
 
 static int body_key(app *a, const hxu_key *k) {
     int i = sel_row(a), ctrl = (k->mods & HXU_MOD_CTRL) != 0;
-    bnode *n = i >= 0 ? a->bro_rows[i] : NULL;
+    bnode *n = i >= 0 ? a->w->bro_rows[i] : NULL;
     switch (k->key) {
     case HXU_KEY_DOWN: select_row(a, i < 0 ? 0 : i + 1); return 1;
     case HXU_KEY_UP: select_row(a, i <= 0 ? 0 : i - 1); return 1;
     case HXU_KEY_RIGHT: if (n && n->is_dir && !n->expanded) toggle(a, n); else select_row(a, i + 1); return 1;
     case HXU_KEY_LEFT:
         if (n && n->is_dir && n->expanded) toggle(a, n);
-        else if (n) for (int j = i - 1; j >= 0; j--) if (a->bro_rows[j]->depth < n->depth) { select_row(a, j); break; }
+        else if (n) for (int j = i - 1; j >= 0; j--) if (a->w->bro_rows[j]->depth < n->depth) { select_row(a, j); break; }
         return 1;
     case HXU_KEY_ENTER: if (n) { if (n->is_dir) toggle(a, n); else app_open(a, n->path, 0); } return 1;
     }
     if (!n && !(ctrl && k->key == 'v')) return 0;
-    const char *path = n ? n->path : a->bro_root->path;
+    const char *path = n ? n->path : a->w->bro_root->path;
     int dir = n ? n->is_dir : 1;
     free(target);
     target = xstrdup(path);
@@ -504,13 +504,13 @@ static int body_on(hxu_surface *s, hxu_event *e) {
     if (e->phase != HXU_PHASE_TARGET) return 0;
     if (e->type == HXU_EV_KEY_DOWN) return body_key(a, e->data);
     if (e->type == HXU_EV_FOCUS || e->type == HXU_EV_BLUR) { hxu_invalidate(s); return 1; }
-    if (e->type == HXU_EV_RESIZE) { scroll_by(&a->bro_scroll, 0, 0, list_h(a), hxu_bounds(s).h); return 0; }
+    if (e->type == HXU_EV_RESIZE) { scroll_by(&a->w->bro_scroll, 0, 0, list_h(a), hxu_bounds(s).h); return 0; }
     if (e->type != HXU_EV_POINTER_MOVE && e->type != HXU_EV_POINTER_DOWN && e->type != HXU_EV_POINTER_UP &&
         e->type != HXU_EV_WHEEL && e->type != HXU_EV_LEAVE) return 0;
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:
-        scroll_by(&a->bro_scroll, p->wheel_y, 3 * a->row_h, list_h(a), hxu_bounds(s).h);
+        scroll_by(&a->w->bro_scroll, p->wheel_y, 3 * a->row_h, list_h(a), hxu_bounds(s).h);
         a->bro_hover = row_at(a, p->y);
         hxu_invalidate(s);
         return 1;
@@ -522,7 +522,7 @@ static int body_on(hxu_surface *s, hxu_event *e) {
             return 1;
         }
         int h = row_at(a, p->y);
-        if (h != a->bro_hover) { a->bro_hover = h; hxu_invalidate(s); if (h >= 0) app_status(a, DIAG_NONE, "%s", a->bro_rows[h]->path); }
+        if (h != a->bro_hover) { a->bro_hover = h; hxu_invalidate(s); if (h >= 0) app_status(a, DIAG_NONE, "%s", a->w->bro_rows[h]->path); }
         return 1;
     }
     case HXU_EV_LEAVE: a->bro_hover = -1; hxu_invalidate(s); return 1;
@@ -530,7 +530,7 @@ static int body_on(hxu_surface *s, hxu_event *e) {
         int i = row_at(a, p->y);
         if (p->button == HXU_BUTTON_RIGHT) {
             if (i >= 0) select_row(a, i);
-            file_menu(a, i >= 0 ? a->bro_rows[i]->path : a->bro_root->path, i >= 0 ? a->bro_rows[i]->is_dir : 1, p->gx, p->gy, 1);
+            file_menu(a, i >= 0 ? a->w->bro_rows[i]->path : a->w->bro_root->path, i >= 0 ? a->w->bro_rows[i]->is_dir : 1, p->gx, p->gy, 1);
             return 1;
         }
         if (p->button != HXU_BUTTON_LEFT || i < 0) return 1;
@@ -545,13 +545,13 @@ static int body_on(hxu_surface *s, hxu_event *e) {
         int pressed = a->bro_press;
         a->bro_press = -1;
         if (!a->bro_dragging) {                         /* a click: open it */
-            if (pressed >= 0 && pressed < a->bro_nrows && row_at(a, p->y) == pressed) activate(a, a->bro_rows[pressed]);
+            if (pressed >= 0 && pressed < a->w->bro_nrows && row_at(a, p->y) == pressed) activate(a, a->w->bro_rows[pressed]);
             return 1;
         }
         a->bro_dragging = 0;
         hxu_set_cursor(a->ui, HXU_CURSOR_ARROW);
         bnode *to = drop_folder(a, row_at(a, p->y));
-        bnode *from = pressed >= 0 && pressed < a->bro_nrows ? a->bro_rows[pressed] : NULL;
+        bnode *from = pressed >= 0 && pressed < a->w->bro_nrows ? a->w->bro_rows[pressed] : NULL;
         hxu_invalidate(s);
         if (!from || !to) return 1;
         /* copies: reading the folders again frees the nodes */
@@ -574,14 +574,21 @@ void browser_build(app *a, hxu_surface *pane) {
     a->bro_head = hxu_surface_new(pane, &(hxu_surface_desc){ .name = "files-head", .draw = head_draw, .on = head_on, .user = a });
     a->bro_body = hxu_surface_new(pane, &(hxu_surface_desc){ .name = "browser", .draw = body_draw, .on = body_on, .user = a,
         .flags = HXU_FOCUSABLE });
-    browser_set_root(a, a->proj.root);
+}
+
+void browser_init_root(app *a) { if (!a->w->bro_root) browser_set_root(a, a->w->proj.root); }
+
+void browser_free_root(app *a) {
+    bnode_free(a->w->bro_root);
+    a->w->bro_root = NULL;
+    free(a->w->bro_rows);
+    a->w->bro_rows = NULL;
+    a->w->bro_nrows = a->w->bro_cap = 0;
+    free(a->w->bro_sel);
+    a->w->bro_sel = NULL;
 }
 
 void browser_free(app *a) {
-    bnode_free(a->bro_root);
-    a->bro_root = NULL;
-    free(a->bro_rows);
-    free(a->bro_sel);
     sv_free(&a->fclip);
     free(target);
     target = NULL;

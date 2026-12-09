@@ -20,11 +20,11 @@ static const hxu_color HL_COLOR[HL_COUNT] = {
 /* ---- open files -------------------------------------------------------------------------- */
 
 doc *doc_find(app *a, const char *rel) {
-    for (int i = 0; i < a->ndocs; i++) if (!strcmp(a->docs[i]->rel, rel)) return a->docs[i];
+    for (int i = 0; i < a->w->ndocs; i++) if (!strcmp(a->w->docs[i]->rel, rel)) return a->w->docs[i];
     return NULL;
 }
 
-static char *doc_path(app *a, const char *rel) { return rel[0] == '/' ? xstrdup(rel) : xprintf("%s/%s", a->proj.root, rel); }
+static char *doc_path(app *a, const char *rel) { return rel[0] == '/' ? xstrdup(rel) : xprintf("%s/%s", a->w->proj.root, rel); }
 
 char *doc_real_path(app *a, const char *rel) {
     char *p = doc_path(a, rel), *r = realpath(p, NULL);
@@ -67,35 +67,35 @@ doc *doc_open(app *a, const char *rel) {
     d->lang = hl_lang(rel);
     ed_init(&d->ed);
     doc_load(a, d);
-    a->docs = xrealloc(a->docs, sizeof *a->docs * (size_t)(a->ndocs + 1));
-    a->docs[a->ndocs++] = d;
+    a->w->docs = xrealloc(a->w->docs, sizeof *a->w->docs * (size_t)(a->w->ndocs + 1));
+    a->w->docs[a->w->ndocs++] = d;
     lang_opened(a, d);
     return d;
 }
 
 void doc_close(app *a, doc *d) {
-    if (ed_modified(&d->ed) && a->close_doc_warned != d) {
-        a->close_doc_warned = d;
+    if (ed_modified(&d->ed) && a->w->close_doc_warned != d) {
+        a->w->close_doc_warned = d;
         app_status(a, DIAG_WARNING, "%s isn't saved: Ctrl+S saves it; Ctrl+W again closes it without saving", d->rel);
         return;
     }
-    a->close_doc_warned = NULL;
+    a->w->close_doc_warned = NULL;
     lang_closed(a, d);
     int at = 0;
-    while (at < a->ndocs && a->docs[at] != d) at++;
-    if (at == a->ndocs) return;
-    memmove(a->docs + at, a->docs + at + 1, sizeof *a->docs * (size_t)(a->ndocs - at - 1));
-    a->ndocs--;
-    int was_cur = a->cur == d;
+    while (at < a->w->ndocs && a->w->docs[at] != d) at++;
+    if (at == a->w->ndocs) return;
+    memmove(a->w->docs + at, a->w->docs + at + 1, sizeof *a->w->docs * (size_t)(a->w->ndocs - at - 1));
+    a->w->ndocs--;
+    int was_cur = a->w->cur == d;
     char *rel = xstrdup(d->rel);
     ed_free(&d->ed); free(d->hl); free(d->rel); free(d->abs); free(d);
     if (was_cur) {
-        a->cur = NULL;
-        a->doc_rel = NULL;
-        free(a->selected);
-        a->selected = NULL;
+        a->w->cur = NULL;
+        a->w->doc_rel = NULL;
+        free(a->w->selected);
+        a->w->selected = NULL;
         doc *back = NULL;                               /* the one used before it */
-        for (int i = 0; i < a->ndocs; i++) if (!back || a->docs[i]->used > back->used) back = a->docs[i];
+        for (int i = 0; i < a->w->ndocs; i++) if (!back || a->w->docs[i]->used > back->used) back = a->w->docs[i];
         if (back) app_open(a, back->rel, 0);
         else { hxu_window_title(a->ui, "hxide"); tree_refresh(a); code_changed(a); }
     }
@@ -117,15 +117,15 @@ int doc_save(app *a, doc *d) {
 
 int docs_modified(app *a) {
     int n = 0;
-    for (int i = 0; i < a->ndocs; i++) n += ed_modified(&a->docs[i]->ed);
+    for (int i = 0; i < a->w->ndocs; i++) n += ed_modified(&a->w->docs[i]->ed);
     return n;
 }
 
 int docs_save_all(app *a) {
     int n = 0;
-    for (int i = 0; i < a->ndocs; i++) {
-        if (!ed_modified(&a->docs[i]->ed)) continue;
-        if (doc_save(a, a->docs[i])) return -1;
+    for (int i = 0; i < a->w->ndocs; i++) {
+        if (!ed_modified(&a->w->docs[i]->ed)) continue;
+        if (doc_save(a, a->w->docs[i])) return -1;
         n++;
     }
     if (n) { hxu_invalidate(a->tree_body); hxu_invalidate(a->status); }
@@ -133,9 +133,9 @@ int docs_save_all(app *a) {
 }
 
 void docs_free(app *a) {
-    for (int i = 0; i < a->ndocs; i++) { ed_free(&a->docs[i]->ed); free(a->docs[i]->hl); free(a->docs[i]->rel); free(a->docs[i]->abs); free(a->docs[i]); }
-    free(a->docs);
-    a->docs = NULL; a->ndocs = 0; a->cur = NULL;
+    for (int i = 0; i < a->w->ndocs; i++) { ed_free(&a->w->docs[i]->ed); free(a->w->docs[i]->hl); free(a->w->docs[i]->rel); free(a->w->docs[i]->abs); free(a->w->docs[i]); }
+    free(a->w->docs);
+    a->w->docs = NULL; a->w->ndocs = 0; a->w->cur = NULL;
 }
 
 /* ---- colours ------------------------------------------------------------------------------- */
@@ -171,26 +171,26 @@ static int hl_state(doc *d, int i) {
 
 static hxu_unit gutter_w(app *a) {
     int digits = 1;
-    for (int n = a->cur ? a->cur->ed.n : 1; n >= 10; n /= 10) digits++;
+    for (int n = a->w->cur ? a->w->cur->ed.n : 1; n >= 10; n /= 10) digits++;
     if (digits < 3) digits = 3;
     return BPW + digits * a->char_w + PAD;
 }
 
-static hxu_unit code_height(app *a) { return a->cur ? (a->cur->ed.n + 3) * a->row_h : 0; }
+static hxu_unit code_height(app *a) { return a->w->cur ? (a->w->cur->ed.n + 3) * a->row_h : 0; }
 
-static hxu_unit text_x(app *a) { return gutter_w(a) + PAD - (a->cur ? a->cur->x : 0); }
+static hxu_unit text_x(app *a) { return gutter_w(a) + PAD - (a->w->cur ? a->w->cur->x : 0); }
 
 static void clamp_view(app *a) {
-    if (!a->cur) return;
+    if (!a->w->cur) return;
     hxu_unit view = hxu_bounds(a->code_body).h;
     hxu_unit max = code_height(a) - view;
-    if (a->cur->y > max) a->cur->y = max;
-    if (a->cur->y < 0) a->cur->y = 0;
-    if (a->cur->x < 0) a->cur->x = 0;
+    if (a->w->cur->y > max) a->w->cur->y = max;
+    if (a->w->cur->y < 0) a->w->cur->y = 0;
+    if (a->w->cur->x < 0) a->w->cur->x = 0;
 }
 
 static void caret_visible(app *a) {
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     if (!d) return;
     hxu_rect b = hxu_bounds(a->code_body);
     hxu_unit y = PAD / 2 + d->ed.cur.line * a->row_h;
@@ -220,10 +220,10 @@ void caret_wake(app *a, uint64_t now) {
 }
 
 void code_changed(app *a) {
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     if (d && d->ok && d->ed.n != d->bp_n) {          /* lines came or went: the breakpoints below follow */
         int pivot = d->bp_caret < d->ed.cur.line ? d->bp_caret : d->ed.cur.line;
-        dbg_bp_shift(&a->dbg, d->abs, pivot + 1, d->ed.n - d->bp_n);
+        dbg_bp_shift(&a->w->dbg, d->abs, pivot + 1, d->ed.n - d->bp_n);
         d->bp_n = d->ed.n;
     }
     if (d) d->bp_caret = d->ed.cur.line;
@@ -232,29 +232,29 @@ void code_changed(app *a) {
     hxu_invalidate(a->code_body);
     hxu_invalidate(a->status);
     if (a->tree_body) hxu_invalidate(a->tree_body);
-    int was = a->title_unsaved;                       /* the title says when there's something unsaved */
-    int now = a->cur && ed_modified(&a->cur->ed);
-    if (now != was && a->cur) {
-        char *t = xprintf("%s%s - %s - hxide", now ? "* " : "", a->cur->rel, a->proj.name);
+    int was = a->w->title_unsaved;                       /* the title says when there's something unsaved */
+    int now = a->w->cur && ed_modified(&a->w->cur->ed);
+    if (now != was && a->w->cur) {
+        char *t = xprintf("%s%s - %s - hxide", now ? "* " : "", a->w->cur->rel, a->w->proj.name);
         hxu_window_title(a->ui, t);
         free(t);
     }
-    a->title_unsaved = now;
+    a->w->title_unsaved = now;
     if (a->tabs) hxu_invalidate(a->tabs);
 }
 
 void code_caret_xy(app *a, hxu_unit *x, hxu_unit *y) {
     hxu_rect r = hxu_layout_rect(a->code_body);
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     *x = r.x + text_x(a) + (d ? ed_vis_col(&d->ed, d->ed.cur.line, d->ed.cur.col) * a->char_w : 0);
     *y = r.y + PAD / 2 + (d ? (d->ed.cur.line + 1) * a->row_h - d->y : 0);
 }
 
 void code_scroll_to_line(app *a, int line) {
-    if (!a->cur) return;
+    if (!a->w->cur) return;
     hxu_unit view = hxu_bounds(a->code_body).h;
-    a->cur->y = (line - 1) * a->row_h - view / 3;    /* a third of the way down */
-    a->cur->x = 0;
+    a->w->cur->y = (line - 1) * a->row_h - view / 3;    /* a third of the way down */
+    a->w->cur->x = 0;
     clamp_view(a);
     hxu_invalidate(a->code_body);
 }
@@ -263,7 +263,7 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
     hxu_rect b = hxu_bounds(s);
     hxu_fill(c, b, 0, C_BG);
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     if (!d || !d->ok) {
         const char *msg = d && d->ed.binary ? "(a binary file)" : d ? "(can't read this file)" : "Pick a file on the left.";
         hxu_draw_text(c, a->sans, a->fs, PAD * 2, PAD * 2 + a->ascent, msg, -1, C_DIM);
@@ -286,8 +286,8 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
         if (y > b.h) break;
         hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4;
         const eline *l = &e->l[i];
-        int exec = a->exec_path && a->exec_line == i + 1 && !strcmp(a->exec_path, d->abs);
-        int frame = !exec && a->sel_path && a->sel_line == i + 1 && !strcmp(a->sel_path, d->abs);
+        int exec = a->w->exec_path && a->w->exec_line == i + 1 && !strcmp(a->w->exec_path, d->abs);
+        int frame = !exec && a->w->sel_path && a->w->sel_line == i + 1 && !strcmp(a->w->sel_path, d->abs);
         if (exec) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_EXEC);
         else if (frame) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_FRAME);
         else if (i + 1 == d->mark_line) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_MARK);
@@ -355,11 +355,11 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
         int n = snprintf(num, sizeof num, "%d", i + 1);
         hxu_draw_text(c, a->mono, a->fs, gw - PAD - n * a->char_w, base, num, n,
                       i == e->cur.line || i + 1 == d->mark_line ? C_TEXT : C_FAINT);
-        int bp = dbg_bp_find(&a->dbg, d->abs, i + 1);
+        int bp = dbg_bp_find(&a->w->dbg, d->abs, i + 1);
         hxu_unit cy = y + a->row_h / 2;
         if (bp >= 0) {                                   /* hollow until the debugger says it'll stop there */
             hxu_rect r = { HXU_DP(4), cy - HXU_DP(5), HXU_DP(10), HXU_DP(10) };
-            if (a->dbg.r && !a->dbg.bps[bp].verified) hxu_stroke(c, r, HXU_DP(5), HXU_DP(1.5), C_BREAK);
+            if (a->w->dbg.r && !a->w->dbg.bps[bp].verified) hxu_stroke(c, r, HXU_DP(5), HXU_DP(1.5), C_BREAK);
             else hxu_fill_ellipse(c, r, C_BREAK);
         } else if (dot) hxu_fill_ellipse(c, (hxu_rect){ HXU_DP(6), cy - HXU_DP(2.5), HXU_DP(5), HXU_DP(5) }, dot);
         if (exec || frame) {                             /* an arrow: where it is */
@@ -384,7 +384,7 @@ static void code_draw(hxu_surface *s, hxu_canvas *c) {
 }
 
 static epos pos_at(app *a, hxu_unit x, hxu_unit y) {
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     int line = (y + d->y - PAD / 2) / a->row_h;
     if (y + d->y < PAD / 2) line = 0;
     if (line >= d->ed.n) return (epos){ d->ed.n - 1, d->ed.l[d->ed.n - 1].n };
@@ -396,7 +396,7 @@ static epos pos_at(app *a, hxu_unit x, hxu_unit y) {
 /* ---- keys ------------------------------------------------------------------------------------ */
 
 static void copy_out(app *a, int cut) {
-    editor *e = &a->cur->ed;
+    editor *e = &a->w->cur->ed;
     if (!ed_has_sel(e)) ed_select_line(e, e->cur.line);   /* nothing selected: the line */
     size_t n;
     char *t = ed_sel_text(e, &n);
@@ -436,7 +436,7 @@ static int edit_key(app *a, editor *e, const hxu_key *k, int single_line) {
 }
 
 static int code_key(app *a, const hxu_key *k) {
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     if (!d || !d->ok) return 0;
     editor *e = &d->ed;
     int ctrl = (k->mods & HXU_MOD_CTRL) != 0, shift = (k->mods & HXU_MOD_SHIFT) != 0;
@@ -471,7 +471,7 @@ static int code_key(app *a, const hxu_key *k) {
 static int code_on(hxu_surface *s, hxu_event *e) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
-    doc *d = a->cur;
+    doc *d = a->w->cur;
     switch (e->type) {
     case HXU_EV_WHEEL: {
         if (!d) return 1;
@@ -508,7 +508,7 @@ static int code_on(hxu_surface *s, hxu_event *e) {
             return 1;
         }
         if (p->x < BPW) {                                                /* the breakpoint column */
-            dbg_bp_toggle(&a->dbg, d->abs, at.line + 1);
+            dbg_bp_toggle(&a->w->dbg, d->abs, at.line + 1);
             a->clicks = 0;
             hxu_invalidate(s);
             return 1;
@@ -632,7 +632,7 @@ static int field_on(hxu_surface *s, hxu_event *e) {
 /* ---- the find bar ---------------------------------------------------------------------------- */
 
 static int count_matches(app *a, const char *needle, int *which) {
-    editor *e = &a->cur->ed;
+    editor *e = &a->w->cur->ed;
     epos f, t;
     ed_sel_range(e, &f, &t);
     int n = 0;
@@ -652,7 +652,7 @@ static void bar_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_fill(c, (hxu_rect){ 0, b.h - HXU_DP(1), b.w, HXU_DP(1) }, 0, C_LINE);
     char *needle = ed_text(&a->find.ed, NULL);
     char info[96] = "";
-    if (*needle && a->cur && a->cur->ok) {
+    if (*needle && a->w->cur && a->w->cur->ok) {
         int which, n = count_matches(a, needle, &which);
         if (!n) snprintf(info, sizeof info, "no matches");
         else if (which) snprintf(info, sizeof info, "%d of %d", which, n);
@@ -678,11 +678,11 @@ static void bar_draw(hxu_surface *s, hxu_canvas *c) {
 }
 
 static void find_again(app *a, int back) {
-    if (!a->cur || !a->cur->ok) return;
+    if (!a->w->cur || !a->w->cur->ok) return;
     char *needle = ed_text(&a->find.ed, NULL);
     if (*needle) {
-        if (ed_find(&a->cur->ed, needle, a->find_flags | (back ? FIND_BACK : 0))) app_status(a, DIAG_WARNING, "not found: %s", needle);
-        a->cur->mark_line = 0;
+        if (ed_find(&a->w->cur->ed, needle, a->find_flags | (back ? FIND_BACK : 0))) app_status(a, DIAG_WARNING, "not found: %s", needle);
+        a->w->cur->mark_line = 0;
         code_changed(a);
     }
     free(needle);
@@ -691,10 +691,10 @@ static void find_again(app *a, int back) {
 
 static void find_changed(app *a, field *f) {          /* as you type: from where the search began */
     (void)f;
-    if (!a->cur || !a->cur->ok) return;
-    ed_set_cursor(&a->cur->ed, a->find_from, 0);
+    if (!a->w->cur || !a->w->cur->ok) return;
+    ed_set_cursor(&a->w->cur->ed, a->find_from, 0);
     char *needle = ed_text(&a->find.ed, NULL);
-    if (*needle) ed_find(&a->cur->ed, needle, a->find_flags);
+    if (*needle) ed_find(&a->w->cur->ed, needle, a->find_flags);
     free(needle);
     code_changed(a);
     hxu_invalidate(a->find_bar);
@@ -722,13 +722,13 @@ static int repl_key(app *a, field *f, const hxu_key *k) {
     if (k->key == HXU_KEY_ESCAPE) { find_hide(a); return 1; }
     if (k->key == HXU_KEY_TAB) { hxu_focus(a->find_box); return 1; }
     if (k->key != HXU_KEY_ENTER) return find_toggles(a, k);
-    if (!a->cur || !a->cur->ok) return 1;
+    if (!a->w->cur || !a->w->cur->ok) return 1;
     char *needle = ed_text(&a->find.ed, NULL), *with = ed_text(&a->repl.ed, NULL);
     if (*needle) {
         if (k->mods & HXU_MOD_CTRL) {
-            int n = ed_replace_all(&a->cur->ed, needle, with, a->find_flags);
+            int n = ed_replace_all(&a->w->cur->ed, needle, with, a->find_flags);
             app_status(a, n ? DIAG_OK : DIAG_WARNING, "replaced %d", n);
-        } else ed_replace(&a->cur->ed, needle, with, a->find_flags);
+        } else ed_replace(&a->w->cur->ed, needle, with, a->find_flags);
         code_changed(a);
     }
     free(needle); free(with);
@@ -748,8 +748,8 @@ void find_show(app *a, int replace) {
     int was = a->find_open;
     a->find_open = 1;
     a->repl_open = replace || (was && a->repl_open);
-    if (a->cur && a->cur->ok) {
-        editor *e = &a->cur->ed;
+    if (a->w->cur && a->w->cur->ok) {
+        editor *e = &a->w->cur->ed;
         epos f, t;
         ed_sel_range(e, &f, &t);
         a->find_from = f;
@@ -799,7 +799,7 @@ static void search_tree(app *a, fnode *n, const char *needle, int *hits, int *fi
         if (k->is_dir) { search_tree(a, k, needle, hits, files); continue; }
         doc *d = doc_find(a, k->rel);                  /* an open file: what's being edited, saved or not */
         if (d && d->ok) { search_doc(a, &d->ed, k->rel, needle, hits, files); continue; }
-        char *path = xprintf("%s/%s", a->proj.root, k->rel);
+        char *path = xprintf("%s/%s", a->w->proj.root, k->rel);
         editor e;
         ed_init(&e);
         if (!ed_load(&e, path) && !e.binary && e.n < 200000) search_doc(a, &e, k->rel, needle, hits, files);
@@ -809,10 +809,10 @@ static void search_tree(app *a, fnode *n, const char *needle, int *hits, int *fi
 }
 
 void project_search(app *a) {
-    if (a->running) { app_status(a, DIAG_WARNING, "%s is still running", a->running); return; }
+    if (a->w->running) { app_status(a, DIAG_WARNING, "%s is still running", a->w->running); return; }
     char *needle = ed_text(&a->find.ed, NULL);
-    if (a->cur && a->cur->ok && (!a->find_open || !*needle)) {   /* the selection, or the word at the caret */
-        editor *e = &a->cur->ed;
+    if (a->w->cur && a->w->cur->ok && (!a->find_open || !*needle)) {   /* the selection, or the word at the caret */
+        editor *e = &a->w->cur->ed;
         if (!ed_has_sel(e)) ed_select_word(e, e->cur);
         size_t n;
         free(needle);
@@ -826,11 +826,11 @@ void project_search(app *a) {
     out_add(a, head);
     free(head);
     int hits = 0, files = 0;
-    search_tree(a, a->tree, needle, &hits, &files);
+    search_tree(a, a->w->tree, needle, &hits, &files);
     app_status(a, hits ? DIAG_OK : DIAG_WARNING, "%d match%s in %d file%s for \"%s\"%s", hits, hits == 1 ? "" : "es",
                files, files == 1 ? "" : "s", needle, hits >= 5000 ? " (the first 5000)" : "");
-    a->out_scroll = 0;
-    a->out_follow = 0;
+    a->w->out_scroll = 0;
+    a->w->out_follow = 0;
     hxu_invalidate(a->out_body);
     free(needle);
 }

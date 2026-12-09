@@ -295,9 +295,9 @@ static void changed(app *a, field *f) {
 }
 
 static void rescan(app *a) {
-    fnode *t = ftree_scan(&a->proj, a->tree);
-    ftree_free(a->tree);
-    a->tree = t;
+    fnode *t = ftree_scan(&a->w->proj, a->w->tree);
+    ftree_free(a->w->tree);
+    a->w->tree = t;
     tree_refresh(a);
 }
 
@@ -323,6 +323,10 @@ static void choose(app *a, int row) {               /* Enter or a double click o
     if (!strcmp(e->name, "..")) { char *up = parent_of(D.dir); set_text(a, up); free(up); return; }
     char *full = xprintf("%s%s%s", D.dir, e->name, e->dir ? "/" : "");
     if (e->dir) set_text(a, full);
+    else if (D.mode == BROWSE_PROJECT) {
+        if (ends_with(full, ".hxproj")) { dlg_close(a); project_open_path(a, full); }
+        else say(a, 1, "%s isn't a project file (.hxproj)", e->name);
+    }
     else if (D.mode == BROWSE_OPEN) open_path(a, full);
     else set_text(a, full);                           /* making: start from its name */
     free(full);
@@ -347,7 +351,18 @@ static void browse_enter(app *a) {
     int there = !stat(path, &st);
     char err[600];
     if (!n) { free(path); return; }
-    if (D.mode == BROWSE_OPEN) {
+    if (D.mode == BROWSE_PROJECT) {
+        int has = 0;                                    /* a folder with a project in it: that one */
+        if (there && S_ISDIR(st.st_mode)) {
+            DIR *dd = opendir(path);
+            struct dirent *de;
+            while (dd && (de = readdir(dd))) if (ends_with(de->d_name, ".hxproj")) has = 1;
+            if (dd) closedir(dd);
+        }
+        if ((there && !S_ISDIR(st.st_mode) && ends_with(path, ".hxproj")) || has) { char *p = xstrdup(path); dlg_close(a); project_open_path(a, p); free(p); }
+        else if (there && S_ISDIR(st.st_mode)) { if (path[n - 1] != '/') { char *d = xprintf("%s/", path); set_text(a, d); free(d); } else say(a, 1, "no .hxproj in this folder"); }
+        else say(a, 1, "no project at %s", path);
+    } else if (D.mode == BROWSE_OPEN) {
         if (there && S_ISDIR(st.st_mode)) { if (path[n - 1] != '/') { char *d = xprintf("%s/", path); set_text(a, d); free(d); } }
         else if (there) open_path(a, path);
         else say(a, 1, "no file %s", path);
@@ -373,8 +388,8 @@ static int close_docs_in(app *a, const char *path, int check_only) {
     const char *p = real ? real : path;
     size_t n = strlen(p);
     while (n > 1 && p[n - 1] == '/') n--;
-    for (int i = a->ndocs - 1; i >= 0; i--) {
-        doc *d = a->docs[i];
+    for (int i = a->w->ndocs - 1; i >= 0; i--) {
+        doc *d = a->w->docs[i];
         int inside = d->abs && !strncmp(d->abs, p, n) && (d->abs[n] == '/' || !d->abs[n]);
         if (!inside) continue;
         if (check_only) { if (ed_modified(&d->ed)) { free(real); return -1; } continue; }
@@ -389,8 +404,8 @@ int trash_path(app *a, const char *path) {
     close_docs_in(a, path, 0);
     char err[600], *where = NULL;
     if (fs_trash(path, &where, err, sizeof err)) { app_status(a, DIAG_ERROR, "%s", err); return -1; }
-    size_t rn = strlen(a->proj.root);
-    const char *shown = !strncmp(path, a->proj.root, rn) && path[rn] == '/' ? path + rn + 1 : path;
+    size_t rn = strlen(a->w->proj.root);
+    const char *shown = !strncmp(path, a->w->proj.root, rn) && path[rn] == '/' ? path + rn + 1 : path;
     app_status(a, DIAG_OK, "moved %s to the trash (restore it from the file manager's trash)", shown);
     free(where);
     rescan(a);
@@ -429,7 +444,7 @@ static const char *main_label(void) {
     if (D.kind == DLG_CONFIRM) return D.yes_label ? D.yes_label : "OK";
     if (D.kind == DLG_PROMPT) return "OK";
     if (D.confirm >= 0) return "Move to Trash";
-    return D.mode == BROWSE_OPEN ? "Open" : D.mode == BROWSE_NEW_FILE ? "Create File" : "Create Folder";
+    return D.mode == BROWSE_OPEN ? "Open" : D.mode == BROWSE_NEW_FILE ? "Create File" : D.mode == BROWSE_PROJECT ? "Open Project" : "Create Folder";
 }
 
 typedef struct { hxu_rect r; const char *label; } spot;
@@ -602,7 +617,7 @@ static int box_on(hxu_surface *s, hxu_event *e) {
         if (on == 2) { dlg_close(a); return 1; }
         if (on >= 3) {
             const char *home = getenv("HOME");
-            char *to = on == 3 ? xprintf("%s/", a->proj.root) : on == 4 ? xprintf("%s/", home ? home : "") : xstrdup("/");
+            char *to = on == 3 ? xprintf("%s/", a->w->proj.root) : on == 4 ? xprintf("%s/", home ? home : "") : xstrdup("/");
             set_text(a, to);
             free(to);
             hxu_focus(a->dlg_input);
@@ -654,15 +669,21 @@ void dialog_browse(app *a, int mode) {
     static const char *const titles[] = {
         "Open a file: type a path, or pick from the list (Tab completes, Enter opens a folder)",
         "New file: pick the folder, then type the name, any extension",
-        "New folder: pick where, then type its name" };
+        "New folder: pick where, then type its name",
+        "Open a project: its .hxproj, or a folder with one in it (type the folder, then Enter)" };
     D.mode = mode;
     dlg_show(a, DLG_BROWSE, titles[mode], mode == BROWSE_OPEN ? "/path/to/file" : "name");
     char *start = NULL;                              /* where the file being edited is, or the project */
-    if (a->cur && a->cur->abs) {
-        const char *slash = strrchr(a->cur->abs, '/');
-        if (slash) start = xprintf("%.*s", (int)(slash - a->cur->abs + 1), a->cur->abs);
+    if (a->w->cur && a->w->cur->abs) {
+        const char *slash = strrchr(a->w->cur->abs, '/');
+        if (slash) start = xprintf("%.*s", (int)(slash - a->w->cur->abs + 1), a->w->cur->abs);
     }
-    if (!start) start = xprintf("%s/", a->proj.root);
+    if (mode == BROWSE_PROJECT) {                    /* next to this project */
+        free(start);
+        const char *slash = strrchr(a->w->proj.root, '/');
+        start = slash && slash != a->w->proj.root ? xprintf("%.*s/", (int)(slash - a->w->proj.root), a->w->proj.root) : xstrdup("/");
+    }
+    if (!start) start = xprintf("%s/", a->w->proj.root);
     set_text(a, start);
     free(start);
 }
@@ -673,7 +694,7 @@ void dialog_open_file(app *a) { dialog_browse(a, BROWSE_OPEN); }
 
 void dialog_quick_open(app *a) {
     dlg_show(a, DLG_GOTO, "Go to a file in the project: type part of its name or path", "file name");
-    walk(a->proj.root, "", &D.all);
+    walk(a->w->proj.root, "", &D.all);
     D.scores = xmalloc(sizeof *D.scores * (size_t)(D.all.n + 1));
     D.shown = xmalloc(sizeof *D.shown * (size_t)(D.all.n + 1));
     set_text(a, "");
@@ -687,10 +708,10 @@ static void trash_current_yes(app *a) {
 }
 
 void dialog_trash_file(app *a) {
-    if (!a->cur || !a->cur->abs) return;
+    if (!a->w->cur || !a->w->cur->abs) return;
     free(trash_target);
-    trash_target = xstrdup(a->cur->abs);
-    char *q = xprintf("Move %s to the trash?", a->cur->rel);
+    trash_target = xstrdup(a->w->cur->abs);
+    char *q = xprintf("Move %s to the trash?", a->w->cur->rel);
     dialog_confirm(a, q, "Move to Trash", trash_current_yes);
     free(q);
 }

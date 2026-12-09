@@ -24,8 +24,8 @@
 static const char *base_of(const char *rel) { const char *s = strrchr(rel, '/'); return s ? s + 1 : rel; }
 
 static int same_name(app *a, int i) {               /* another open file is called the same */
-    for (int j = 0; j < a->ndocs; j++)
-        if (j != i && !strcmp(base_of(a->docs[j]->rel), base_of(a->docs[i]->rel))) return 1;
+    for (int j = 0; j < a->w->ndocs; j++)
+        if (j != i && !strcmp(base_of(a->w->docs[j]->rel), base_of(a->w->docs[i]->rel))) return 1;
     return 0;
 }
 
@@ -41,13 +41,13 @@ static void folder_of(const char *rel, char *out, size_t n) {
 }
 
 static hxu_unit tab_w(app *a, int i) {
-    hxu_unit w = TAB_PAD + text_width(a->sans, a->fs, base_of(a->docs[i]->rel)) + HXU_DP(6) + CLOSE_W + HXU_DP(6);
+    hxu_unit w = TAB_PAD + text_width(a->sans, a->fs, base_of(a->w->docs[i]->rel)) + HXU_DP(6) + CLOSE_W + HXU_DP(6);
     if (same_name(a, i)) {
         char f[256];
-        folder_of(a->docs[i]->rel, f, sizeof f);
+        folder_of(a->w->docs[i]->rel, f, sizeof f);
         w += text_width(a->sans, HXU_DP(11), f) + HXU_DP(8);
     }
-    if (a->exec_path && a->docs[i]->abs && !strcmp(a->exec_path, a->docs[i]->abs)) w += HXU_DP(14);
+    if (a->w->exec_path && a->w->docs[i]->abs && !strcmp(a->w->exec_path, a->w->docs[i]->abs)) w += HXU_DP(14);
     return w < TAB_MIN ? TAB_MIN : w > TAB_MAX ? TAB_MAX : w;
 }
 
@@ -58,8 +58,8 @@ static hxu_unit tab_x(app *a, int i) {               /* before scrolling */
 }
 
 static int tab_at(app *a, hxu_unit x) {
-    hxu_unit at = x + a->tab_scroll, t = 0;
-    for (int i = 0; i < a->ndocs; i++) {
+    hxu_unit at = x + a->w->tab_scroll, t = 0;
+    for (int i = 0; i < a->w->ndocs; i++) {
         hxu_unit w = tab_w(a, i);
         if (at >= t && at < t + w) return i;
         t += w;
@@ -68,23 +68,23 @@ static int tab_at(app *a, hxu_unit x) {
 }
 
 static int on_close(app *a, int i, hxu_unit x) {
-    hxu_unit r = tab_x(a, i) - a->tab_scroll + tab_w(a, i);
+    hxu_unit r = tab_x(a, i) - a->w->tab_scroll + tab_w(a, i);
     return x >= r - CLOSE_W - HXU_DP(6) && x < r - HXU_DP(4);
 }
 
 static void clamp(app *a) {
-    hxu_unit view = a->tabs ? hxu_bounds(a->tabs).w : 0, all = tab_x(a, a->ndocs);
-    if (a->tab_scroll > all - view) a->tab_scroll = all - view;
-    if (a->tab_scroll < 0) a->tab_scroll = 0;
+    hxu_unit view = a->tabs ? hxu_bounds(a->tabs).w : 0, all = tab_x(a, a->w->ndocs);
+    if (a->w->tab_scroll > all - view) a->w->tab_scroll = all - view;
+    if (a->w->tab_scroll < 0) a->w->tab_scroll = 0;
 }
 
 void tabs_reveal(app *a) {                           /* the shown file's tab in view */
     if (!a->tabs) return;
-    for (int i = 0; i < a->ndocs; i++) {
-        if (a->docs[i] != a->cur) continue;
+    for (int i = 0; i < a->w->ndocs; i++) {
+        if (a->w->docs[i] != a->w->cur) continue;
         hxu_unit x = tab_x(a, i), w = tab_w(a, i), view = hxu_bounds(a->tabs).w;
-        if (x < a->tab_scroll) a->tab_scroll = x;
-        if (x + w > a->tab_scroll + view) a->tab_scroll = x + w - view;
+        if (x < a->w->tab_scroll) a->w->tab_scroll = x;
+        if (x + w > a->w->tab_scroll + view) a->w->tab_scroll = x + w - view;
     }
     clamp(a);
     hxu_invalidate(a->tabs);
@@ -103,19 +103,19 @@ static void tabs_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_rect b = hxu_bounds(s);
     hxu_fill(c, b, 0, C_PANEL);
     hxu_fill(c, (hxu_rect){ 0, b.h - HXU_DP(1), b.w, HXU_DP(1) }, 0, C_LINE);
-    hxu_unit x = -a->tab_scroll;
-    for (int i = 0; i < a->ndocs; i++) {
-        doc *d = a->docs[i];
+    hxu_unit x = -a->w->tab_scroll;
+    for (int i = 0; i < a->w->ndocs; i++) {
+        doc *d = a->w->docs[i];
         hxu_unit w = tab_w(a, i);
         if (x + w < 0) { x += w; continue; }
         if (x > b.w) break;
-        int cur = d == a->cur, hov = i == a->tab_hover;
+        int cur = d == a->w->cur, hov = i == a->tab_hover;
         hxu_rect r = { x, 0, w, b.h - (cur ? 0 : HXU_DP(1)) };
         hxu_fill(c, r, 0, cur ? C_BG : hov ? C_HOVER : C_PANEL);
         if (cur) hxu_fill(c, (hxu_rect){ x, 0, w, HXU_DP(2) }, 0, C_ACCENT);
         hxu_fill(c, (hxu_rect){ x + w - HXU_DP(1), HXU_DP(6), HXU_DP(1), b.h - HXU_DP(12) }, 0, C_LINE);
         hxu_unit base = (b.h + a->ascent) / 2 - HXU_DP(1), tx = x + TAB_PAD;
-        if (a->exec_path && d->abs && !strcmp(a->exec_path, d->abs)) {   /* the debugger is stopped in it */
+        if (a->w->exec_path && d->abs && !strcmp(a->w->exec_path, d->abs)) {   /* the debugger is stopped in it */
             hxu_unit cy = b.h / 2;
             hxu_line(c, tx, cy, tx + HXU_DP(8), cy, HXU_DP(2), HXU_CAP_ROUND, C_WARN);
             hxu_line(c, tx + HXU_DP(4), cy - HXU_DP(4), tx + HXU_DP(8), cy, HXU_DP(2), HXU_CAP_ROUND, C_WARN);
@@ -142,8 +142,8 @@ static void tabs_draw(hxu_surface *s, hxu_canvas *c) {
 /* Close every tab but `keep` (NULL: all). Unsaved ones stay open: they're said. */
 static void close_all_but(app *a, doc *keep) {
     int stayed = 0;
-    for (int i = a->ndocs - 1; i >= 0; i--) {
-        doc *d = a->docs[i];
+    for (int i = a->w->ndocs - 1; i >= 0; i--) {
+        doc *d = a->w->docs[i];
         if (d == keep) continue;
         if (d->ok && ed_modified(&d->ed)) { stayed++; continue; }
         doc_close(a, d);
@@ -175,7 +175,7 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:
-        a->tab_scroll += (hxu_unit)((int64_t)(p->wheel_y ? p->wheel_y : p->wheel_x) * HXU_DP(60) / 120);
+        a->w->tab_scroll += (hxu_unit)((int64_t)(p->wheel_y ? p->wheel_y : p->wheel_x) * HXU_DP(60) / 120);
         clamp(a);
         hxu_invalidate(s);
         return 1;
@@ -183,12 +183,12 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
         if ((p->buttons & 1) && a->tab_drag >= 0) {    /* dragging a tab along */
             int j = tab_at(a, p->x);
             if (p->x < 0) j = 0;
-            if (j < 0) j = a->ndocs - 1;
+            if (j < 0) j = a->w->ndocs - 1;
             if (j != a->tab_drag && j >= 0) {
-                doc *d = a->docs[a->tab_drag];
-                if (j > a->tab_drag) memmove(a->docs + a->tab_drag, a->docs + a->tab_drag + 1, sizeof *a->docs * (size_t)(j - a->tab_drag));
-                else memmove(a->docs + j + 1, a->docs + j, sizeof *a->docs * (size_t)(a->tab_drag - j));
-                a->docs[j] = d;
+                doc *d = a->w->docs[a->tab_drag];
+                if (j > a->tab_drag) memmove(a->w->docs + a->tab_drag, a->w->docs + a->tab_drag + 1, sizeof *a->w->docs * (size_t)(j - a->tab_drag));
+                else memmove(a->w->docs + j + 1, a->w->docs + j, sizeof *a->w->docs * (size_t)(a->tab_drag - j));
+                a->w->docs[j] = d;
                 a->tab_drag = j;
                 a->tab_hover = j;
                 hxu_invalidate(s);
@@ -200,7 +200,7 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
             a->tab_hover = h;
             a->tab_hover_close = hc;
             hxu_invalidate(s);
-            if (h >= 0) app_status(a, DIAG_NONE, "%s", a->docs[h]->abs ? a->docs[h]->abs : a->docs[h]->rel);
+            if (h >= 0) app_status(a, DIAG_NONE, "%s", a->w->docs[h]->abs ? a->w->docs[h]->abs : a->w->docs[h]->rel);
         }
         return 1;
     }
@@ -209,7 +209,7 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
         int i = tab_at(a, p->x);
         a->tab_drag = -1;
         if (i < 0) return 1;
-        doc *d = a->docs[i];
+        doc *d = a->w->docs[i];
         if (p->button == HXU_BUTTON_MIDDLE || (p->button == HXU_BUTTON_LEFT && on_close(a, i, p->x))) {
             doc_close(a, d);
             a->tab_hover = -1;
@@ -219,7 +219,7 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
         if (p->button == HXU_BUTTON_RIGHT) {
             mitem m[] = {
                 { "Close", "Ctrl+W", -1, 1, 0, m_close, d },
-                { "Close Others", NULL, -1, a->ndocs > 1, 0, m_close_others, d },
+                { "Close Others", NULL, -1, a->w->ndocs > 1, 0, m_close_others, d },
                 { "Close All", NULL, -1, 1, 0, m_close_all, NULL },
                 { NULL, NULL, -1, 0, 1, NULL, NULL },
                 { "Copy Path", NULL, -1, d->abs != NULL, 0, m_copy_path, d },
@@ -230,7 +230,7 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
         }
         if (p->button == HXU_BUTTON_LEFT) {
             a->tab_drag = i;
-            if (d != a->cur) app_open(a, d->rel, 0);
+            if (d != a->w->cur) app_open(a, d->rel, 0);
             else hxu_focus(a->code_body);
         }
         return 1;
@@ -242,11 +242,11 @@ static int tabs_on(hxu_surface *s, hxu_event *e) {
 }
 
 void tabs_step(app *a, int dir) {                    /* Ctrl+Tab, Ctrl+Shift+Tab */
-    if (a->ndocs < 2) return;
+    if (a->w->ndocs < 2) return;
     int at = 0;
-    while (at < a->ndocs && a->docs[at] != a->cur) at++;
-    at = (at + dir + a->ndocs) % a->ndocs;
-    app_open(a, a->docs[at]->rel, 0);
+    while (at < a->w->ndocs && a->w->docs[at] != a->w->cur) at++;
+    at = (at + dir + a->w->ndocs) % a->w->ndocs;
+    app_open(a, a->w->docs[at]->rel, 0);
 }
 
 void tabs_build(app *a, hxu_surface *pane) {
