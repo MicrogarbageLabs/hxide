@@ -108,7 +108,7 @@ typedef struct ws {
     char       *selected;                      /* rel of the file shown */
     struct bnode *bro_root, **bro_rows;
     int         bro_nrows, bro_cap, bro_hidden;
-    hxu_unit    bro_scroll;
+    hxu_unit    bro_scroll, bro_x, bro_w;      /* scrolled down and across, and how wide the rows are */
     char       *bro_sel;                       /* the browser's picked row, by path */
 
     /* open files */

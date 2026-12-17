@@ -97,14 +97,24 @@ static void rows_of(app *a, bnode *n) {
     }
 }
 
-static hxu_unit list_h(app *a) { return a->w->bro_nrows * a->row_h + PAD; }
-static sbars bro_bars(app *a) { return (sbars){ .y = &a->w->bro_scroll, .h = list_h(a) }; }
+static hxu_unit list_h(app *a) {                    /* room under the last row for the bar along the bottom */
+    int across = a->bro_body && a->w->bro_w > hxu_bounds(a->bro_body).w;
+    return a->w->bro_nrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+}
+static sbars bro_bars(app *a) { return (sbars){ .y = &a->w->bro_scroll, .h = list_h(a), .x = &a->w->bro_x, .w = a->w->bro_w }; }
 
 void browser_rows(app *a) {
     a->w->bro_nrows = 0;
     if (a->w->bro_root) rows_of(a, a->w->bro_root);
+    a->w->bro_w = 0;                                 /* the widest row: indent, chevron and icon, name */
+    for (int i = 0; a->sans && i < a->w->bro_nrows; i++) {
+        bnode *n = a->w->bro_rows[i];
+        hxu_unit w = PAD + n->depth * INDENT + HXU_DP(32) + text_width(a->sans, a->fs, n->name) + PAD * 2;
+        if (w > a->w->bro_w) a->w->bro_w = w;
+    }
     if (a->bro_body) {
         scroll_by(&a->w->bro_scroll, 0, 0, list_h(a), hxu_bounds(a->bro_body).h);
+        scroll_by(&a->w->bro_x, 0, 0, a->w->bro_w, hxu_bounds(a->bro_body).w);
         hxu_invalidate(a->bro_body);
     }
     if (a->bro_head) hxu_invalidate(a->bro_head);
@@ -130,7 +140,7 @@ void browser_set_root(app *a, const char *path) {
     load(a, a->w->bro_root, &open);
     sv_free(&open);
     free(real);
-    a->w->bro_scroll = 0;
+    a->w->bro_scroll = a->w->bro_x = 0;
     browser_rows(a);
 }
 
@@ -418,7 +428,7 @@ static void body_draw(hxu_surface *s, hxu_canvas *c) {
         else if (a->w->bro_sel && !strcmp(a->w->bro_sel, n->path) && hxu_focused(a->ui) == s) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
         else if (shown) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, 0xFF2A3346u);
         else if (i == a->bro_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
-        hxu_unit x = PAD + n->depth * INDENT, cy = y + a->row_h / 2;
+        hxu_unit x = PAD + n->depth * INDENT - a->w->bro_x, cy = y + a->row_h / 2;
         if (n->is_dir) {
             hxu_unit cx = x + HXU_DP(5);
             if (n->expanded) {
@@ -500,7 +510,11 @@ static int body_on(hxu_surface *s, hxu_event *e) {
     if (e->phase != HXU_PHASE_TARGET) return 0;
     if (e->type == HXU_EV_KEY_DOWN) return body_key(a, e->data);
     if (e->type == HXU_EV_FOCUS || e->type == HXU_EV_BLUR) { hxu_invalidate(s); return 1; }
-    if (e->type == HXU_EV_RESIZE) { scroll_by(&a->w->bro_scroll, 0, 0, list_h(a), hxu_bounds(s).h); return 0; }
+    if (e->type == HXU_EV_RESIZE) {
+        scroll_by(&a->w->bro_scroll, 0, 0, list_h(a), hxu_bounds(s).h);
+        scroll_by(&a->w->bro_x, 0, 0, a->w->bro_w, hxu_bounds(s).w);
+        return 0;
+    }
     if (e->type != HXU_EV_POINTER_MOVE && e->type != HXU_EV_POINTER_DOWN && e->type != HXU_EV_POINTER_UP &&
         e->type != HXU_EV_WHEEL && e->type != HXU_EV_LEAVE) return 0;
     sbars sb = bro_bars(a);
@@ -508,7 +522,12 @@ static int body_on(hxu_surface *s, hxu_event *e) {
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:
-        scroll_by(&a->w->bro_scroll, p->wheel_y, 3 * a->row_h, list_h(a), hxu_bounds(s).h);
+    {
+        int32_t dx = p->wheel_x, dy = p->wheel_y;
+        if (p->mods & HXU_MOD_SHIFT) { dx = dy; dy = 0; }
+        scroll_by(&a->w->bro_scroll, dy, 3 * a->row_h, list_h(a), hxu_bounds(s).h);
+        scroll_by(&a->w->bro_x, dx, 6 * a->char_w, a->w->bro_w, hxu_bounds(s).w);
+    }
         a->bro_hover = row_at(a, p->y);
         hxu_invalidate(s);
         return 1;
