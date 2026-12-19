@@ -104,14 +104,34 @@ void doc_close(app *a, doc *d) {
     free(rel);
 }
 
+static int read_again;                                 /* the last doc_save read the project file again */
+
 int doc_save(app *a, doc *d) {
+    read_again = 0;
     if (!d->ok) return -1;
     char *path = doc_path(a, d->rel);
     int rc = ed_save(&d->ed, path);
     d->mtime = mtime_ns(path);
-    free(path);
+    char *real = realpath(path, NULL), *pf = a->w->proj.file ? realpath(a->w->proj.file, NULL) : NULL;
+    int is_proj = real && pf && !strcmp(real, pf);
+    free(real); free(pf); free(path);
     if (rc) app_status(a, DIAG_ERROR, "can't save %s", d->rel);
     else lang_saved(a, d);
+    if (!rc && is_proj) {                              /* the project file: its folders, targets and flags anew */
+        char *t = a->w->proj.target ? xstrdup(a->w->proj.target) : NULL;
+        int bad = app_set_target(a, t);
+        if (bad && t) bad = app_set_target(a, NULL);   /* its target may be gone: the first one, then */
+        if (!bad) app_status(a, DIAG_OK, "%s saved: the project is read again", d->rel);
+        read_again = 1;
+        free(t);
+    }
+    return rc;
+}
+
+/* Save, a person asked: says so, unless the project's own message (read again, or what's wrong in it) says more. */
+int doc_save_say(app *a, doc *d) {
+    int rc = doc_save(a, d);
+    if (!rc && !read_again) app_status(a, DIAG_OK, "saved %s", d->rel);
     return rc;
 }
 
@@ -480,7 +500,7 @@ static int code_key(app *a, const hxu_key *k) {
     case HXU_KEY_SPACE: lang_complete(a, 1); return 2;
     case 'c': copy_out(a, 0); return 1;
     case 'x': copy_out(a, 1); return 1;
-    case 's': if (!doc_save(a, d)) app_status(a, DIAG_OK, "saved %s", d->rel); return 1;
+    case 's': doc_save_say(a, d); return 1;
     case '/': ed_toggle_comment(e, "// "); return 1;
     }
     return 0;

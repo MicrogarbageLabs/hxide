@@ -187,7 +187,7 @@ static void send_key(app *a, uint32_t key, uint16_t mods) {   /* an edit command
     hxu_emit(a->code_body, HXU_EV_KEY_DOWN, &k, sizeof k);
 }
 
-static void do_save(app *a) { if (a->w->cur && a->w->cur->ok && !doc_save(a, a->w->cur)) app_status(a, DIAG_OK, "saved %s", a->w->cur->rel); code_changed(a); }
+static void do_save(app *a) { if (a->w->cur && a->w->cur->ok) doc_save_say(a, a->w->cur); code_changed(a); }
 static void do_save_all(app *a) {
     int n = docs_save_all(a);
     if (n >= 0) app_status(a, DIAG_OK, "saved %d file%s", n, n == 1 ? "" : "s");

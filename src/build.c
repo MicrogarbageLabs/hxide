@@ -120,6 +120,9 @@ static int needs_compile(const job *x) {
     return need;
 }
 
+/* MinGW names what it links NAME.exe whatever -o says, so say it too */
+static const char *exe_ext(const project *p) { return strstr(p->cc, "mingw") ? ".exe" : ""; }
+
 static void push_flags(strv *a, const project *p, const flagset *cfg, int cxx, int pic, int test) {
     sv_append(a, &p->base.cflags);
     sv_append(a, &cfg->cflags);
@@ -413,7 +416,7 @@ int build(const project *p, const build_opts *o, build_result *r) {
         for (int i = 0; i < nmain; i++) sv_push(&objs, J.v[i].obj);
         r->output = is_lib ? xprintf("dist/%s/lib%s.a", dir, p->name)
                   : is_shared ? xprintf("dist/%s/lib%s.so", dir, p->name)
-                  : xprintf("dist/%s/%s", dir, p->name);
+                  : xprintf("dist/%s/%s%s", dir, p->name, exe_ext(p));
         rc = link_one(p, cfg, dir, o, &objs, r->output, is_lib, is_shared, any_cxx, &r->linked);
         sv_free(&objs);
     } else if (!rc && !nmain) {
@@ -432,7 +435,8 @@ int build(const project *p, const build_opts *o, build_result *r) {
             tcxx |= J.v[i].cxx;
         }
         r->hxci = hxci;                                    /* hxci finds run_tests_*, and names the suite from it */
-        r->test_binary = hxci ? xprintf("build/%s/run_tests_%s", dir, p->name) : xprintf("build/%s/%s-tests", dir, p->name);
+        r->test_binary = hxci ? xprintf("build/%s/run_tests_%s%s", dir, p->name, exe_ext(p))
+                              : xprintf("build/%s/%s-tests%s", dir, p->name, exe_ext(p));
         int linked = 0;
         if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
         r->linked |= linked;

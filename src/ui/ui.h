@@ -270,7 +270,7 @@ void app_stop(app *a);
 void app_status(app *a, int kind, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 void app_toggle_exclude(app *a, const char *rel);
 void app_set_config(app *a, const char *cfg);           /* one of the project's configs */
-void app_set_target(app *a, const char *target);        /* load the project as that target (variant) */
+int app_set_target(app *a, const char *target);        /* load the project as that target (variant) */
 const char *app_cfg_label(app *a);                      /* "debug", or "pro/debug" with targets */
 void app_quit(app *a);                                  /* warns once if files aren't saved */
 
@@ -346,6 +346,7 @@ doc *doc_find(app *a, const char *rel);
 doc *doc_open(app *a, const char *rel);                 /* loaded, or the one already open */
 void doc_close(app *a, doc *d);                         /* warns once if it isn't saved */
 int  doc_save(app *a, doc *d);                          /* 0 ok */
+int  doc_save_say(app *a, doc *d);                     /* ...and says it was saved (or the project read again) */
 int  docs_save_all(app *a);                             /* how many were saved; -1 if one failed */
 int  docs_modified(app *a);
 void docs_free(app *a);

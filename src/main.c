@@ -31,7 +31,7 @@ static const char *USAGE =
     "their output goes in dist/TARGET/CONFIG/.\n"
     "PROJECT is a .hxproj file, a Cargo.toml or a directory; by default the one here or above.\n"
     "A Rust project (a Cargo.toml) is built with cargo, its output in build/cargo/ and dist/.\n"
-    "HXIDE_CC, HXIDE_CXX and HXIDE_AR override the compilers (default clang, clang++, ar).\n";
+    "HXIDE_CC, HXIDE_CXX and HXIDE_AR pick the compilers when the project doesn't (default clang, clang++, ar).\n";
 
 static int usage(void) { fputs(USAGE, stderr); return 2; }
 
@@ -42,23 +42,7 @@ static int cmd_init(int argc, char **argv) {
     const char *name = argc > 0 ? argv[0] : slash && slash[1] ? slash + 1 : "app";
     char *file = xprintf("%s.hxproj", name);
     if (!access(file, F_OK)) { fprintf(stderr, "hxide: %s is already here\n", file); free(file); return 1; }
-    char *text = xprintf(
-        "# %s -- every C/C++ file under this directory is built, except what `exclude` names.\n"
-        "name    = %s\n"
-        "kind    = exe              # exe | lib | shared\n"
-        "std.c   = c17\n"
-        "std.cxx = c++20\n"
-        "cflags  = -Wall -Wextra\n"
-        "# incdir  = include\n"
-        "# libs    = m pthread\n"
-        "# exclude = third_party/**\n"
-        "# test    = tests/**       # (the default: tests/ and test/)\n"
-        "\n"
-        "[debug]\n"
-        "cflags = -O0 -g3\n"
-        "\n"
-        "[release]\n"
-        "cflags = -O2 -DNDEBUG\n", file, name);
+    char *text = proj_template(name);
     int rc = write_file(file, text, strlen(text));
     if (!rc) printf("wrote %s\n", file);
     free(text); free(file);
@@ -144,7 +128,9 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
         else if (!o.tests) printf("%s: %d compiled, %d up to date%s%s\n", dir, r.compiled, r.up_to_date,
                                   r.output ? " -> " : "", r.output ? r.output : "");
         else if (!r.test_binary) { printf("no tests (files under tests/ or test/, or set test = in the project)\n"); }
-        else {
+        else if (ends_with(r.test_binary, ".exe")) {    /* built by MinGW: it runs on Windows, not here */
+            printf("%s is a Windows program: run it there, or test a target built for this machine\n", r.test_binary);
+        } else {
             test_report t;
             rc = r.hxci ? run_hxtests(r.test_binary, dir, filter, &t) : run_tests(r.test_binary, dir, filter, &t);
             for (int pass = 0; rc >= 0 && pass < 2; pass++) {   /* the failures, then what they blocked */

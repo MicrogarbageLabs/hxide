@@ -197,6 +197,19 @@ else
     echo "run.sh: no hxtests.h (set HXCI_INCLUDE), so the hxci checks are skipped"
 fi
 
+# ---- the example: an hxui program with hxci tests, in variants ----------------------
+E=$T/thermostat; cp -r "$REPO/examples/thermostat" $E && rm -rf $E/build $E/dist $E/.hxide && cd $E
+out=$("$HX" test -t basic 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "6 passed, 0 failed, 0 crashed, 0 skipped, 0 blocked"' "the example's basic variant passes its tests: $out"
+out=$("$HX" test -t pro 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^PASS    thermostat/boost_heats_then_hands_back"' "its pro variant has a test of its own: $out"
+sed -i 's/^#define BAND 0.3 /#define BAND 3.0 /' src/thermo.c
+out=$("$HX" test -t basic 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "^BLOCKED thermostat/holds_the_setpoint (thermostat/simulate_a_day was blocked)"' "the tutorial's broken BAND blocks what depends on it: $out"
+if command -v x86_64-w64-mingw32-gcc >/dev/null; then
+    out=$("$HX" build release -t pro-windows 2>&1); check '[ $? -eq 0 ] && [ -f dist/pro-windows/release/thermostat.exe ]' "the Windows variant cross-compiles with its own cc, HXIDE_CC or not: $out"
+else
+    echo "run.sh: no MinGW-w64, so the example's Windows build is skipped"
+fi
+cd "$C_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 

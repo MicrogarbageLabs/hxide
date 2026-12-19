@@ -108,10 +108,10 @@ const char *app_cfg_label(app *a) {
 }
 
 /* The project again, as another variant: what's built, the tree and the debugger's program follow. */
-void app_set_target(app *a, const char *target) {
+int app_set_target(app *a, const char *target) {
     project np;
     char err[1024];
-    if (proj_load_target(a->w->proj.file, target, &np, err, sizeof err)) { app_status(a, DIAG_ERROR, "%s", err); return; }
+    if (proj_load_target(a->w->proj.file, target, &np, err, sizeof err)) { app_status(a, DIAG_ERROR, "%s", err); return -1; }
     project *p = &a->w->proj;                          /* root, file and name stay the same strings: others hold them */
     free(np.root); np.root = p->root; p->root = NULL;
     free(np.file); np.file = p->file; p->file = NULL;
@@ -127,6 +127,7 @@ void app_set_target(app *a, const char *target) {
     app_status(a, DIAG_NONE, "target: %s (build to bring clangd and the debugger up to date)", app_cfg_label(a));
     chrome_refresh(a);
     if (a->status) hxu_invalidate(a->status);
+    return 0;
 }
 
 /* ---- splitters --------------------------------------------------------------------------- */

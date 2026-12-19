@@ -447,9 +447,10 @@ defaults:
     if (!p->configs[0].f.given) split_words("-O0 -g3", &p->configs[0].f.cflags);
     if (!p->configs[1].f.given) split_words("-O2 -DNDEBUG", &p->configs[1].f.cflags);
     const char *e;
-    if ((e = getenv("HXIDE_CC")) && *e) set_str(&p->cc, e); else if (!p->cc) p->cc = xstrdup("clang");
-    if ((e = getenv("HXIDE_CXX")) && *e) set_str(&p->cxx, e); else if (!p->cxx) p->cxx = xstrdup("clang++");
-    if ((e = getenv("HXIDE_AR")) && *e) set_str(&p->ar, e); else if (!p->ar) p->ar = xstrdup("ar");
+    /* the file's own choice wins (a cross-compiling target needs its compiler); else the environment's */
+    if (!p->cc) p->cc = xstrdup((e = getenv("HXIDE_CC")) && *e ? e : "clang");
+    if (!p->cxx) p->cxx = xstrdup((e = getenv("HXIDE_CXX")) && *e ? e : "clang++");
+    if (!p->ar) p->ar = xstrdup((e = getenv("HXIDE_AR")) && *e ? e : "ar");
     return 0;
 }
 
@@ -472,3 +473,24 @@ const flagset *proj_config(const project *p, const char *cfg) {
 }
 
 char *proj_outdir(const project *p, const char *cfg) { return p->target ? xprintf("%s/%s", p->target, cfg) : xstrdup(cfg); }
+
+char *proj_template(const char *name) {
+    return xprintf(
+        "# %s.hxproj -- every C/C++ file under this directory is built, except what `exclude` names.\n"
+        "name    = %s\n"
+        "kind    = exe              # exe | lib | shared\n"
+        "std.c   = c17\n"
+        "std.cxx = c++20\n"
+        "cflags  = -Wall -Wextra\n"
+        "# folder  = src include    # only these are in the project (the default: all of the folder)\n"
+        "# incdir  = include\n"
+        "# libs    = m pthread\n"
+        "# exclude = third_party/**\n"
+        "# test    = tests/**       # (the default: tests/ and test/)\n"
+        "\n"
+        "[debug]\n"
+        "cflags = -O0 -g3\n"
+        "\n"
+        "[release]\n"
+        "cflags = -O2 -DNDEBUG\n", name, name);
+}

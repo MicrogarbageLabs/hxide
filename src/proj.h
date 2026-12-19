@@ -59,7 +59,7 @@ typedef struct {
     char   *root;            /* absolute, no trailing slash */
     char   *file;            /* the project file, absolute */
     char   *name, *kind, *main, *std_c, *std_cxx;
-    char   *cc, *cxx, *ar;   /* compilers: HXIDE_CC/CXX/AR, else the file's, else clang, clang++, ar */
+    char   *cc, *cxx, *ar;   /* compilers: the file's (or its target's), else HXIDE_CC/CXX/AR, else clang, clang++, ar */
     flagset base;
     pconfig *configs;        /* debug, release, then [config NAME]s in the file's order */
     int     nconfigs;
@@ -76,6 +76,8 @@ typedef struct {
 
 /* path: a .hxproj file, a Cargo.toml, or a directory to look in (and above: the
    nearest folder with either; a .hxproj wins over a Cargo.toml beside it). 0 ok; else err says why. */
+/* The text of a new NAME.hxproj (what `hxide init` writes): every C/C++ file under its folder built. */
+char *proj_template(const char *name);
 int  proj_load(const char *path, project *p, char *err, size_t nerr);
 /* ... with the variant `target` applied (NULL: the first, if there are any) */
 int  proj_load_target(const char *path, const char *target, project *p, char *err, size_t nerr);

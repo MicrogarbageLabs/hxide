@@ -9,7 +9,7 @@ incdir  = src src/ui include ../hxui/include ../hxui/src
 libs    = dl pthread m
 source  = ../hxui/src/hxu_core.c ../hxui/src/hxu_record.c ../hxui/src/hxu_text.c
 source  = ../hxui/src/hxu_path.c ../hxui/src/plat_x11.c ../hxui/src/gfx_gles2.c
-exclude = boot
+exclude = boot examples      # examples/ are projects of their own
 
 [debug]
 cflags = -O0 -g3 -fsanitize=address,undefined

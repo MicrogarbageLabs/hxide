@@ -1,0 +1,36 @@
+# thermostat.hxproj -- an hxui program in two product variants, for Linux and Windows.
+# Open this file in hxide (File > Open Project), or run `hxide` in this folder.
+
+name    = thermostat
+folder  = src tests lib                 # what's in the project: lib/ holds hxui and hxci
+incdir  = src lib/hxui/include lib/hxci/include
+cflags  = -Wall -Wextra
+libs    = m
+exclude = lib/hxui/src/plat_*.c         # each target picks its platform below
+
+# ---- the variants: Build > Target, or the toolbar's target list --------------------
+# The first is the default. Each builds into dist/<target>/<config>/.
+
+[target basic]
+defines = THERMO_BASIC
+exclude = !lib/hxui/src/plat_x11.c
+libs    = dl pthread
+
+[target pro]
+defines = THERMO_PRO
+exclude = !lib/hxui/src/plat_x11.c
+libs    = dl pthread
+
+# Windows, cross-compiled with MinGW-w64 (sudo apt install gcc-mingw-w64-x86-64).
+# Copy dist/pro-windows/release/thermostat to a Windows PC as thermostat.exe, or
+# run it here with wine. Its tests are Windows programs too: test the Linux targets.
+[target pro-windows]
+defines = THERMO_PRO
+cc      = x86_64-w64-mingw32-gcc
+exclude = !lib/hxui/src/plat_win32.c
+libs    = gdi32 user32
+ldflags = -static
+
+# ---- configurations beside debug and release ----------------------------------------
+[config small]                           # the size you'd ship on a small device
+cflags  = -Os -g0 -DNDEBUG
