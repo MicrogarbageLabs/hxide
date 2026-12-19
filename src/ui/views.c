@@ -36,7 +36,6 @@ static void clamp_scroll(hxu_unit *scroll, hxu_unit content, hxu_unit view) { sc
 
 /* ---- scroll bars ----------------------------------------------------------------------- */
 
-#define SB_HIT HXU_DP(12)       /* how near the edge the pointer takes a bar */
 #define SB_MIN HXU_DP(24)       /* the shortest thumb */
 
 /* a bar's track (start, length) and its thumb (start, length); 0 if it has none */
@@ -45,11 +44,11 @@ static int bar_geom(hxu_rect r, const sbars *b, int axis, hxu_unit *t0, hxu_unit
     hxu_unit content, view, at;
     if (axis == 1) {
         if (!down) return 0;
-        *t0 = 0; *tl = r.h - (across ? SB_HIT : 0);
+        *t0 = 0; *tl = r.h - (across ? SB_SIZE : 0);
         content = b->h; view = r.h; at = *b->y;
     } else {
         if (!across) return 0;
-        *t0 = b->x0; *tl = r.w - b->x0 - (down ? SB_HIT : 0);
+        *t0 = b->x0; *tl = r.w - b->x0 - (down ? SB_SIZE : 0);
         content = b->w; view = r.w - b->x0; at = *b->x;
     }
     if (*tl <= 0) return 0;
@@ -64,8 +63,8 @@ static int bar_geom(hxu_rect r, const sbars *b, int axis, hxu_unit *t0, hxu_unit
 
 static int bar_at(hxu_rect r, const sbars *b, hxu_unit x, hxu_unit y) {
     hxu_unit t0, tl, pos, len;
-    if (bar_geom(r, b, 1, &t0, &tl, &pos, &len) && x >= r.w - SB_HIT && x < r.w && y >= t0 && y < t0 + tl) return 1;
-    if (bar_geom(r, b, 2, &t0, &tl, &pos, &len) && y >= r.h - SB_HIT && y < r.h && x >= t0 && x < t0 + tl) return 2;
+    if (bar_geom(r, b, 1, &t0, &tl, &pos, &len) && x >= r.w - SB_SIZE && x < r.w && y >= t0 && y < t0 + tl) return 1;
+    if (bar_geom(r, b, 2, &t0, &tl, &pos, &len) && y >= r.h - SB_SIZE && y < r.h && x >= t0 && x < t0 + tl) return 2;
     return 0;
 }
 
@@ -75,13 +74,13 @@ void sbars_draw(app *a, hxu_surface *s, hxu_canvas *c, const sbars *b) {
         hxu_unit t0, tl, pos, len;
         if (!bar_geom(r, b, axis, &t0, &tl, &pos, &len)) continue;
         int held = a->sb_drag_s == s && a->sb_drag == axis, hot = held || (a->sb_hot_s == s && a->sb_hot == axis);
-        hxu_unit th = hot ? HXU_DP(8) : HXU_DP(4), edge = HXU_DP(2);
+        hxu_unit th = hot ? HXU_DP(12) : HXU_DP(8), edge = HXU_DP(2);
         hxu_color col = held ? 0xC0FFFFFFu : hot ? 0x90FFFFFFu : 0x60FFFFFFu;
         if (axis == 1) {
-            if (hot) hxu_fill(c, (hxu_rect){ r.w - SB_HIT, t0, SB_HIT, tl }, 0, 0x18FFFFFFu);
+            if (hot) hxu_fill(c, (hxu_rect){ r.w - SB_SIZE, t0, SB_SIZE, tl }, 0, 0x18FFFFFFu);
             hxu_fill(c, (hxu_rect){ r.w - edge - th, pos, th, len }, th / 2, col);
         } else {
-            if (hot) hxu_fill(c, (hxu_rect){ t0, r.h - SB_HIT, tl, SB_HIT }, 0, 0x18FFFFFFu);
+            if (hot) hxu_fill(c, (hxu_rect){ t0, r.h - SB_SIZE, tl, SB_SIZE }, 0, 0x18FFFFFFu);
             hxu_fill(c, (hxu_rect){ pos, r.h - edge - th, len, th }, th / 2, col);
         }
     }
@@ -160,7 +159,7 @@ static hxu_surface *pane_body(hxu_surface *pane, const char *name, hxu_draw_fn d
 
 static hxu_unit tree_height(app *a) {                   /* room under the last row for the bar along the bottom */
     int across = a->tree_body && a->w->tree_w > hxu_bounds(a->tree_body).w;
-    return a->w->nrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+    return a->w->nrows * a->row_h + PAD + (across ? SB_SIZE : 0);
 }
 
 void tree_refresh(app *a) {
@@ -334,7 +333,7 @@ void out_clear(app *a) {
 static hxu_unit out_width(app *a) { return PAD * 2 + a->w->out_cols * a->char_w; }
 static hxu_unit out_height(app *a) {                    /* room under the last line for the bar along the bottom */
     int across = a->out_body && out_width(a) > hxu_bounds(a->out_body).w;
-    return a->w->nout * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+    return a->w->nout * a->row_h + PAD + (across ? SB_SIZE : 0);
 }
 
 static void out_scroll_end(app *a) {

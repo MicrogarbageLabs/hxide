@@ -384,6 +384,7 @@ hxu_color diag_color(int kind);
 void scroll_by(hxu_unit *scroll, int32_t wheel, hxu_unit step, hxu_unit content, hxu_unit view);
 
 /* A view's scroll bars, which the mouse can drag, or click in to jump there. */
+#define SB_SIZE HXU_DP(16)      /* how thick a bar's grab area is; a pane leaves this much room under its last row */
 typedef struct {
     hxu_unit *y, h;              /* scrolled down by, and the content's height; y NULL: no bar down the side */
     hxu_unit *x, w;              /* scrolled across by, and the content's width; x NULL: none along the bottom */

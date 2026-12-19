@@ -99,7 +99,7 @@ static void rows_of(app *a, bnode *n) {
 
 static hxu_unit list_h(app *a) {                    /* room under the last row for the bar along the bottom */
     int across = a->bro_body && a->w->bro_w > hxu_bounds(a->bro_body).w;
-    return a->w->bro_nrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+    return a->w->bro_nrows * a->row_h + PAD + (across ? SB_SIZE : 0);
 }
 static sbars bro_bars(app *a) { return (sbars){ .y = &a->w->bro_scroll, .h = list_h(a), .x = &a->w->bro_x, .w = a->w->bro_w }; }
 

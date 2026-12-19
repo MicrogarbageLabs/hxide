@@ -69,7 +69,7 @@ static hxu_unit list_width(app *a) {
 
 static hxu_unit list_height(app *a) {                   /* room under the last row for the bar along the bottom */
     int across = a->dbg_body && list_width(a) > hxu_bounds(a->dbg_body).w;
-    return a->w->ndrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+    return a->w->ndrows * a->row_h + PAD + (across ? SB_SIZE : 0);
 }
 static sbars dbg_bars(app *a) { return (sbars){ .y = &a->w->dbg_scroll, .h = list_height(a), .x = &a->w->dbg_x, .w = list_width(a) }; }
 
@@ -154,7 +154,7 @@ static void dbg_draw(hxu_surface *s, hxu_canvas *c) {
         const char *v = n->loading && !*n->value ? "..." : n->value;
         hxu_draw_text(c, a->mono, a->fs, vx, base, v, -1, n->error ? C_FAINT : n->changed ? C_CHANGED : 0xFFB5BAC1u);
         if (r->kind == R_WATCH && i == a->dbg_hover) {     /* x: take it off */
-            hxu_unit xx = b.w - HXU_DP(18);
+            hxu_unit xx = b.w - SB_SIZE - HXU_DP(18);      /* clear of the scroll bar */
             hxu_fill(c, (hxu_rect){ xx - HXU_DP(6), y, HXU_DP(24), a->row_h }, 0, C_HOVER);
             hxu_line(c, xx, cy - HXU_DP(4), xx + HXU_DP(8), cy + HXU_DP(4), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
             hxu_line(c, xx, cy + HXU_DP(4), xx + HXU_DP(8), cy - HXU_DP(4), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
@@ -263,7 +263,7 @@ static int dbg_on(hxu_surface *s, hxu_event *e) {
         struct drow *r = &a->w->drows[i];
         hxu_unit cx = PAD + r->depth * INDENT - a->w->dbg_x;
         if (r->kind == R_ADD) watch_open(a);
-        else if (r->kind == R_WATCH && p->x >= hxu_bounds(s).w - HXU_DP(26)) dbg_watch_remove(&a->w->dbg, r->index);
+        else if (r->kind == R_WATCH && p->x >= hxu_bounds(s).w - SB_SIZE - HXU_DP(26)) dbg_watch_remove(&a->w->dbg, r->index);
         else if (r->kind == R_FRAME && (p->x < cx || p->x >= cx + CHEV)) {   /* the frame: look at it */
             if (a->w->dbg.state == DBG_STOPPED) { dbg_select(&a->w->dbg, r->index); show_frame(a, r->index); }
         } else if (r->n && expandable(r)) dbg_toggle(&a->w->dbg, r->n);
