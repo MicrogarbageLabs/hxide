@@ -2,7 +2,8 @@
 //
 // The project's root is the directory the project file is in. Every C, C++
 // and assembly file under it is built, except what `exclude` names; files
-// that `test` names go only into the test binary.
+// that `test` names go only into the test binary. With `folder =` lines, only
+// the files under those folders are (they may be outside the root).
 //
 //     # hello.hxproj
 //     name    = hello
@@ -20,6 +21,8 @@
 //     test    = tests/**         # default: tests/** and test/**
 //     source  = ../lib/x.c       # a file from outside the folder, built in too
 //     args    = --verbose in.txt # the program's arguments when it's debugged
+//     folder  = src ../common    # what's in the project (default: the root)
+//     defines = USE_X LEVEL=2    # -D for each
 //
 // A Rust project needs no project file: a folder with a Cargo.toml opens as one,
 // cargo builds it, and the file classes come from cargo's layout (src/ is built,
@@ -32,21 +35,37 @@
 //     ldflags = -fsanitize=address
 //     [release]                  # default -O2 -DNDEBUG
 //     cflags = -O2 -DNDEBUG
+//     [config size]              # a configuration of your own: nothing by default
+//     cflags = -Os -g
 //
+//     [target basic]             # a variant: any key above, for this variant only
+//     defines = WIDGET_BASIC     # lists add to the project's; single values replace them
+//     exclude = src/pro/**
+//     [target pro]
+//     defines = WIDGET_PRO
+//
+// With targets, each builds into its own folders: build/obj/<target>/<config>/,
+// dist/<target>/<config>/. Loading a project picks one; the first is the default.
 // Keys that take lists may repeat; each line adds to the list.
 #ifndef HXIDE_PROJ_H
 #define HXIDE_PROJ_H
 
 #include "util.h"
 
-typedef struct { strv cflags, cxxflags, ldflags, libs; int given; } flagset;
+typedef struct { strv cflags, cxxflags, ldflags, libs, defines; int given; } flagset;
+typedef struct { char *name; flagset f; } pconfig;
 
 typedef struct {
     char   *root;            /* absolute, no trailing slash */
     char   *file;            /* the project file, absolute */
     char   *name, *kind, *main, *std_c, *std_cxx;
     char   *cc, *cxx, *ar;   /* compilers: HXIDE_CC/CXX/AR, else the file's, else clang, clang++, ar */
-    flagset base, debug, release;
+    flagset base;
+    pconfig *configs;        /* debug, release, then [config NAME]s in the file's order */
+    int     nconfigs;
+    strv    targets;         /* [target NAME]s, in order; none: the project is one variant */
+    char   *target;          /* the one loaded; NULL if there are none */
+    strv    folders;         /* folder = : what's in the project, relative to the root; none: the root */
     strv    incdirs, exclude, test;
     strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
     strv    args;            /* args = : what the program is debugged with */
@@ -58,12 +77,16 @@ typedef struct {
 /* path: a .hxproj file, a Cargo.toml, or a directory to look in (and above: the
    nearest folder with either; a .hxproj wins over a Cargo.toml beside it). 0 ok; else err says why. */
 int  proj_load(const char *path, project *p, char *err, size_t nerr);
+/* ... with the variant `target` applied (NULL: the first, if there are any) */
+int  proj_load_target(const char *path, const char *target, project *p, char *err, size_t nerr);
 void proj_free(project *p);
-const flagset *proj_config(const project *p, const char *cfg);   /* NULL: not debug or release */
+const flagset *proj_config(const project *p, const char *cfg);   /* NULL: no such config */
+char *proj_outdir(const project *p, const char *cfg);           /* "<cfg>", or "<target>/<cfg>" */
 
 /* Which files (paths relative to the root, sorted). */
 enum { FILE_SOURCE, FILE_TEST, FILE_EXCLUDED, FILE_OTHER };
 int  proj_classify(const project *p, const char *rel);   /* FILE_* */
+int  proj_in_folders(const project *p, const char *rel); /* with folder = lines: under one of them */
 void proj_scan(const project *p, strv *sources, strv *tests, strv *excluded);
 
 /* gitignore-style matching, exposed for tests */

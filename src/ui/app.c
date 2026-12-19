@@ -92,10 +92,41 @@ static void status_draw(hxu_surface *s, hxu_canvas *c) {
 /* ---- the configuration -------------------------------------------------------------- */
 
 void app_set_config(app *a, const char *cfg) {
-    a->w->config = strcmp(cfg, "release") ? "debug" : "release";
-    app_status(a, DIAG_NONE, "config: %s", a->w->config);
+    if (!proj_config(&a->w->proj, cfg)) { app_status(a, DIAG_ERROR, "%s has no config '%s'", a->w->proj.name, cfg); return; }
+    snprintf(a->w->config, sizeof a->w->config, "%s", cfg);
+    app_status(a, DIAG_NONE, "config: %s", app_cfg_label(a));
     chrome_refresh(a);
     if (a->cfg_btn) hxu_invalidate(a->cfg_btn);
+    if (a->status) hxu_invalidate(a->status);
+}
+
+const char *app_cfg_label(app *a) {
+    static char s[200];
+    if (a->w->proj.target) snprintf(s, sizeof s, "%s/%s", a->w->proj.target, a->w->config);
+    else snprintf(s, sizeof s, "%s", a->w->config);
+    return s;
+}
+
+/* The project again, as another variant: what's built, the tree and the debugger's program follow. */
+void app_set_target(app *a, const char *target) {
+    project np;
+    char err[1024];
+    if (proj_load_target(a->w->proj.file, target, &np, err, sizeof err)) { app_status(a, DIAG_ERROR, "%s", err); return; }
+    project *p = &a->w->proj;                          /* root, file and name stay the same strings: others hold them */
+    free(np.root); np.root = p->root; p->root = NULL;
+    free(np.file); np.file = p->file; p->file = NULL;
+    if (!strcmp(np.name, p->name)) { free(np.name); np.name = p->name; p->name = NULL; }
+    proj_free(p);
+    *p = np;
+    if (!proj_config(p, a->w->config)) snprintf(a->w->config, sizeof a->w->config, "debug");
+    fnode *t = ftree_scan(p, a->w->tree);
+    ftree_free(a->w->tree);
+    a->w->tree = t;
+    tree_refresh(a);
+    browser_refresh(a);
+    app_status(a, DIAG_NONE, "target: %s (build to bring clangd and the debugger up to date)", app_cfg_label(a));
+    chrome_refresh(a);
+    if (a->status) hxu_invalidate(a->status);
 }
 
 /* ---- splitters --------------------------------------------------------------------------- */
@@ -285,10 +316,10 @@ static void drain_in(app *a) {
     for (int i = a->w->nout - 1; i >= 0 && tp < 0; i--)
         if (sscanf(a->w->out[i].text, "%d passed, %d failed, %d crashed, %d skipped", &tp, &tf, &tc, &ts) != 4) tp = -1;
     if (tp >= 0 && status > 0 && status < 128 && (tf || tc))
-        app_status(a, DIAG_ERROR, "%s %s: %d failed%s, %d passed", what, a->w->config, tf + tc, tc ? " or crashed" : "", tp);
-    else if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, a->w->config, warnings ? " (with warnings)" : "");
-    else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, a->w->config);
-    else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, a->w->config, errors, errors == 1 ? "" : "s");
+        app_status(a, DIAG_ERROR, "%s %s: %d failed%s, %d passed", what, app_cfg_label(a), tf + tc, tc ? " or crashed" : "", tp);
+    else if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, app_cfg_label(a), warnings ? " (with warnings)" : "");
+    else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, app_cfg_label(a));
+    else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, app_cfg_label(a), errors, errors == 1 ? "" : "s");
     out_add(a, "");
     free(a->w->running);
     a->w->running = NULL;
@@ -307,6 +338,14 @@ static void drain_in(app *a) {
 void app_run(app *a, const char *cmd) {
     if (a->w->running) { app_status(a, DIAG_WARNING, "%s is still running (Esc stops it)", a->w->running); return; }
     if (strcmp(cmd, "clean") && docs_save_all(a) < 0) return;   /* what's built is what's on screen */
+    int all = a->w->all_targets && a->w->proj.targets.n;   /* every variant, this once */
+    a->w->all_targets = 0;
+    const char *argv[12];
+    int n = 0;
+    argv[n++] = "hxide"; argv[n++] = "-p"; argv[n++] = a->w->proj.file; argv[n++] = cmd; argv[n++] = a->w->config;
+    if (all) argv[n++] = "--all-targets";
+    else if (a->w->proj.target) { argv[n++] = "-t"; argv[n++] = a->w->proj.target; }
+    argv[n] = NULL;
     int fd[2];
     if (pipe(fd)) { app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
     fflush(stdout); fflush(stderr);
@@ -318,7 +357,7 @@ void app_run(app *a, const char *cmd) {
         close(fd[0]); close(fd[1]);
         int null = open("/dev/null", O_RDONLY);
         if (null >= 0) { dup2(null, 0); close(null); }
-        execl("/proc/self/exe", "hxide", "-p", a->w->proj.file, cmd, a->w->config, (char *)NULL);
+        execv("/proc/self/exe", (char *const *)argv);
         fprintf(stderr, "hxide: can't run itself: %s\n", strerror(errno));
         _exit(127);
     }
@@ -329,10 +368,12 @@ void app_run(app *a, const char *cmd) {
     a->w->out_fd = fd[0];
     a->w->running = xstrdup(cmd);
     out_clear(a);
-    char line[300];
-    snprintf(line, sizeof line, "$ hxide %s %s", cmd, a->w->config);
-    out_add(a, line);
-    app_status(a, DIAG_NONE, "%s %s...", cmd, a->w->config);
+    buf line = { 0 };
+    buf_adds(&line, "$");
+    for (int i = 0; i < n; i++) if (i != 1 && i != 2) buf_addf(&line, " %s", argv[i]);
+    out_add(a, line.s);
+    buf_free(&line);
+    app_status(a, DIAG_NONE, "%s %s...", cmd, all ? "every target" : app_cfg_label(a));
     chrome_refresh(a);
     if (pthread_create(&a->w->reader, NULL, reader, a->w)) {
         kill(-pid, SIGKILL);
@@ -425,7 +466,7 @@ static hxu_surface *pane(app *a, const char *name) {
 int ui_main(const char *project_path, int argc, char **argv) {
     app *a = xmalloc(sizeof *a);
     memset(a, 0, sizeof *a);
-    const char *open_rel = NULL, *run = NULL, *replay = NULL, *config = "debug";
+    const char *open_rel = NULL, *run = NULL, *replay = NULL, *config = "debug", *target = NULL;
     strv breaks = { 0 }, watches = { 0 }, more = { 0 };
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--open") && i + 1 < argc) open_rel = argv[++i];
@@ -435,7 +476,8 @@ int ui_main(const char *project_path, int argc, char **argv) {
         else if (!strcmp(argv[i], "--break") && i + 1 < argc) sv_push(&breaks, argv[++i]);
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) sv_push(&watches, argv[++i]);
         else if (!strcmp(argv[i], "--project") && i + 1 < argc) sv_push(&more, argv[++i]);
-        else if (!strcmp(argv[i], "release") || !strcmp(argv[i], "debug")) config = argv[i];
+        else if ((!strcmp(argv[i], "-t") || !strcmp(argv[i], "--target")) && i + 1 < argc) target = argv[++i];
+        else if (argv[i][0] != '-') config = argv[i];
         else { fprintf(stderr, "hxide: unknown option '%s'\n", argv[i]); free(a); return 2; }
     }
     signal(SIGPIPE, SIG_IGN);
@@ -448,7 +490,15 @@ int ui_main(const char *project_path, int argc, char **argv) {
         ws *w = ws_open(a, path, err, sizeof err);
         free(path);
         if (!w) { fprintf(stderr, "hxide: %s\n", err); projects_free(a); free(a); sv_free(&more); return 2; }
-        w->config = config;
+        if (i < 0 && target) {                           /* the first project, as that target */
+            ws *was = ws_enter(a, w);
+            app_set_target(a, target);
+            int ok = w->proj.target && !strcmp(w->proj.target, target);
+            ws_leave(a, was);
+            if (!ok) { fprintf(stderr, "hxide: %s\n", a->status_text); projects_free(a); free(a); sv_free(&more); return 2; }
+        }
+        if (proj_config(&w->proj, config)) snprintf(w->config, sizeof w->config, "%s", config);
+        else if (i < 0 && strcmp(config, "debug")) { fprintf(stderr, "hxide: %s has no config '%s'\n", w->proj.name, config); projects_free(a); free(a); sv_free(&more); return 2; }
     }
     sv_free(&more);
     a->vis = a->w = a->projs[0];

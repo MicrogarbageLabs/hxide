@@ -7,6 +7,8 @@
  *   build/compile_commands.json            for clangd and the editor
  *   dist/<config>/<name>                   what you ship: the program, lib<name>.a or lib<name>.so
  *
+ * A project with targets (variants) has <target>/<config> where <config> is.
+ *
  * An object is rebuilt when its source or any header it read is newer, or
  * when its command changed (flags, compiler, config). Up to `jobs` compiles
  * run at once; each one's output is shown whole when it finishes.
@@ -17,7 +19,7 @@
 #include "proj.h"
 
 typedef struct {
-    const char *config;      /* "debug" or "release" */
+    const char *config;      /* "debug", "release" or one of the project's own */
     int  jobs;               /* 0: the number of CPUs */
     int  verbose;            /* print each command */
     int  tests;              /* build the test binary too */

@@ -145,6 +145,25 @@ else
 fi
 cd "$C_DIR"
 
+# ---- variants (targets), configs of your own, folders from outside -------------------
+V=$T/var; mkdir -p $V/app/src/pro $V/app/tests $V/common && cd $V/app
+printf '#include <stdio.h>\nvoid greet(const char *w) { printf("hello %%s\\n", w); }\n' > ../common/greet.c
+printf 'void greet(const char *);\nvoid extra(void);\nint main(void) {\n#ifdef PRO\n    greet("pro"); extra();\n#else\n    greet("basic");\n#endif\n    return 0;\n}\n' > src/main.c
+printf '#include <stdio.h>\nvoid extra(void) { puts("extra"); }\n' > src/pro/extra.c
+printf '#include "hxtest.h"\nTEST(it_runs) { CHECK(1); }\n' > tests/t.c
+printf 'name = w\nfolder = src tests ../common\n[config size]\ncflags = -Os\n[target basic]\nexclude = src/pro/**\n[target pro]\ndefines = PRO\n' > w.hxproj
+out=$("$HX" targets); check 'echo "$out" | grep -q "^target   basic  (the default)" && echo "$out" | grep -q "^config   size"' "targets lists them: $out"
+out=$("$HX" files); check 'echo "$out" | grep -q "^src      ../common/greet.c" && echo "$out" | grep -q "^excluded src/pro/extra.c"' "the first target is the default, and folders come from outside: $out"
+out=$("$HX" build --all-targets 2>&1); check '[ $? -eq 0 ] && [ "$(dist/basic/debug/w)" = "hello basic" ] && [ "$(dist/pro/debug/w | tr "\n" " ")" = "hello pro extra " ]' "--all-targets builds each into dist/TARGET/CONFIG: $out"
+check '[ -f build/obj/pro/debug/ext/up/common/greet.c.o ]' "each target's objects are its own"
+out=$("$HX" build size -t pro 2>&1); check '[ $? -eq 0 ] && grep -q -- "-Os" build/obj/pro/size/src/main.c.cmd' "a config of your own: $out"
+out=$("$HX" test -t pro 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "1 passed" && [ -f build/pro/debug/test-results.jsonl ]' "test a target: $out"
+out=$("$HX" build -t max 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "no target .max. (it has basic, pro)"' "an unknown target is named: $out"
+out=$("$HX" build fast 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "no config .fast. (debug, release, size)"' "an unknown config is named: $out"
+"$HX" clean -t pro >/dev/null 2>&1
+check '[ ! -d dist/pro ] && [ -x dist/basic/debug/w ]' "clean -t takes one target's away"
+cd "$C_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 

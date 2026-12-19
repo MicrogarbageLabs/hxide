@@ -89,6 +89,9 @@ static int under(const char *rel, const char *dir) {
 /* build output and hidden directories are never sources (nor cargo's target/) */
 static int always_out(const char *rel) {
     if (under(rel, "build") || under(rel, "dist") || under(rel, "target")) return 1;
+    if (rel[0] == '/') return 0;                     /* a folder elsewhere: only hidden names inside it, below */
+    while (starts_with(rel, "../")) rel += 3;        /* ../common/x.c: from common on */
+    if (!strcmp(rel, "..")) return 0;
     for (const char *c = rel; *c; c++)
         if (*c == '.' && (c == rel || c[-1] == '/') && c[1] && c[1] != '/') return 1;
     return 0;
@@ -104,19 +107,37 @@ static int listed(const strv *pats, const char *rel) {
     return in;
 }
 
+/* with folder = lines, only what's under one of them is in the project */
+static int in_folders(const project *p, const char *rel) {
+    if (!p->folders.n) return rel[0] != '/' && !starts_with(rel, "../");
+    for (int i = 0; i < p->folders.n; i++) {
+        const char *f = p->folders.v[i];
+        if (!strcmp(f, ".") ? rel[0] != '/' && !starts_with(rel, "../") : under(rel, f)) return 1;
+    }
+    return 0;
+}
+
+int proj_in_folders(const project *p, const char *rel) { return in_folders(p, rel); }
+
 int proj_classify(const project *p, const char *rel) {
     if (p->cargo) {                                  /* cargo's layout says it all */
         if (!ends_with(rel, ".rs") || rel[0] == '.' || starts_with(rel, "../") || always_out(rel)) return FILE_OTHER;
         if (under(rel, "tests") || under(rel, "benches") || strstr(rel, "/tests/") || strstr(rel, "/benches/")) return FILE_TEST;
         return FILE_SOURCE;
     }
-    if (!is_source_file(rel)) return FILE_OTHER;
+    if (!is_source_file(rel) || !in_folders(p, rel)) return FILE_OTHER;
     if (always_out(rel) || listed(&p->exclude, rel)) return FILE_EXCLUDED;
     return listed(&p->test, rel) ? FILE_TEST : FILE_SOURCE;
 }
 
+/* a folder that's listed itself, inside another listed one: walked once, as its own */
+static int nested_folder(const project *p, const char *rel) {
+    for (int i = 0; i < p->folders.n; i++) if (!strcmp(p->folders.v[i], rel)) return 1;
+    return 0;
+}
+
 static void walk(const project *p, const char *rel, strv *src, strv *tst, strv *exc) {
-    char *dir = *rel ? xprintf("%s/%s", p->root, rel) : xstrdup(p->root);
+    char *dir = rel[0] == '/' ? xstrdup(rel) : *rel ? xprintf("%s/%s", p->root, rel) : xstrdup(p->root);
     DIR *d = opendir(dir);
     if (!d) { free(dir); return; }
     struct dirent *e;
@@ -130,7 +151,7 @@ static void walk(const project *p, const char *rel, strv *src, strv *tst, strv *
         struct stat st;
         if (!lstat(full, &st)) {
             if (S_ISDIR(st.st_mode)) {
-                if (!always_out(r)) walk(p, r, src, tst, exc);   /* links to directories aren't followed */
+                if (!always_out(r) && !nested_folder(p, r)) walk(p, r, src, tst, exc);   /* links to directories aren't followed */
             } else if (S_ISREG(st.st_mode) || S_ISLNK(st.st_mode)) {
                 int k = proj_classify(p, r);
                 if (k == FILE_SOURCE && src) sv_push(src, r);
@@ -145,7 +166,10 @@ static void walk(const project *p, const char *rel, strv *src, strv *tst, strv *
     free(dir);
 }
 
-void proj_scan(const project *p, strv *src, strv *tst, strv *exc) { walk(p, "", src, tst, exc); }
+void proj_scan(const project *p, strv *src, strv *tst, strv *exc) {
+    if (!p->folders.n) { walk(p, "", src, tst, exc); return; }
+    for (int i = 0; i < p->folders.n; i++) walk(p, strcmp(p->folders.v[i], ".") ? p->folders.v[i] : "", src, tst, exc);
+}
 
 /* ---- the file -------------------------------------------------------------------- */
 
@@ -248,9 +272,83 @@ static int load_cargo(project *p) {
     return 0;
 }
 
-int proj_load(const char *path, project *p, char *err, size_t nerr) {
+static pconfig *config_add(project *p, const char *name) {
+    p->configs = xrealloc(p->configs, sizeof *p->configs * (size_t)(p->nconfigs + 1));
+    pconfig *c = &p->configs[p->nconfigs++];
+    memset(c, 0, sizeof *c);
+    c->name = xstrdup(name);
+    return c;
+}
+
+static pconfig *config_find(const project *p, const char *name) {
+    for (int i = 0; i < p->nconfigs; i++) if (!strcmp(p->configs[i].name, name)) return &p->configs[i];
+    return NULL;
+}
+
+/* a config's or target's name: it's a folder's name too */
+static int good_name(const char *s) {
+    if (!*s || !strcmp(s, ".") || !strcmp(s, "..")) return 0;
+    for (; *s; s++) if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || strchr("_-.+", *s))) return 0;
+    return 1;
+}
+
+/* a folder = entry as kept: no trailing slash, no leading ./ */
+static void add_folders(strv *out, const char *v) {
+    strv w = { 0 };
+    split_words(v, &w);
+    for (int i = 0; i < w.n; i++) {
+        char *f = w.v[i];
+        while (starts_with(f, "./")) f += 2;
+        size_t n = strlen(f);
+        while (n > 1 && f[n - 1] == '/') f[--n] = 0;
+        sv_push(out, *f ? f : ".");
+    }
+    sv_free(&w);
+}
+
+enum { S_BASE, S_CONFIG, S_TARGET };
+
+/* one key = value line, into p (a target's: into p too, as it's the one loaded) */
+static int set_key(project *p, flagset *sect, int where, const char *k, char *v, char *err, size_t nerr, const char *at) {
+    if (!strcmp(k, "cflags")) split_words(v, &sect->cflags);
+    else if (!strcmp(k, "cxxflags")) split_words(v, &sect->cxxflags);
+    else if (!strcmp(k, "ldflags")) split_words(v, &sect->ldflags);
+    else if (!strcmp(k, "libs")) split_words(v, &sect->libs);
+    else if (!strcmp(k, "defines")) split_words(v, &sect->defines);
+    else if (where == S_CONFIG) return snprintf(err, nerr, "%s: only cflags, cxxflags, ldflags, libs and defines go in a config", at);
+    else if (!strcmp(k, "name") || !strcmp(k, "build")) {
+        if (where == S_TARGET) return snprintf(err, nerr, "%s: %s is the whole project's, not a target's", at, k);
+        if (!strcmp(k, "name")) set_str(&p->name, v);
+        else if (!strcmp(v, "cargo")) p->cargo = 1;
+        else if (strcmp(v, "hxide")) return snprintf(err, nerr, "%s: build is hxide or cargo", at);
+    }
+    else if (!strcmp(k, "kind")) {
+        if (strcmp(v, "exe") && strcmp(v, "lib") && strcmp(v, "shared")) return snprintf(err, nerr, "%s: kind is exe, lib or shared", at);
+        set_str(&p->kind, v);
+    }
+    else if (!strcmp(k, "main")) set_str(&p->main, v);
+    else if (!strcmp(k, "std.c")) set_str(&p->std_c, v);
+    else if (!strcmp(k, "std.cxx")) set_str(&p->std_cxx, v);
+    else if (!strcmp(k, "cc")) set_str(&p->cc, v);
+    else if (!strcmp(k, "cxx")) set_str(&p->cxx, v);
+    else if (!strcmp(k, "ar")) set_str(&p->ar, v);
+    else if (!strcmp(k, "incdir")) split_words(v, &p->incdirs);
+    else if (!strcmp(k, "exclude")) split_words(v, &p->exclude);
+    else if (!strcmp(k, "test")) { split_words(v, &p->test); p->test_given = 1; }
+    else if (!strcmp(k, "source")) split_words(v, &p->extern_src);
+    else if (!strcmp(k, "args")) split_words(v, &p->args);
+    else if (!strcmp(k, "folder")) add_folders(&p->folders, v);
+    else return snprintf(err, nerr, "%s: unknown key '%s'", at, k);
+    return 0;
+}
+
+int proj_load(const char *path, project *p, char *err, size_t nerr) { return proj_load_target(path, NULL, p, err, nerr); }
+
+int proj_load_target(const char *path, const char *want, project *p, char *err, size_t nerr) {
     memset(p, 0, sizeof *p);
-    if (!(p->file = find_project(path, err, nerr))) return -1;
+    config_add(p, "debug");
+    config_add(p, "release");
+    if (!(p->file = find_project(path, err, nerr))) { proj_free(p); return -1; }
     if (ends_with(p->file, "/Cargo.toml") || !strcmp(p->file, "Cargo.toml")) {
         p->root = xstrdup(p->file);
         char *slash = strrchr(p->root, '/');
@@ -265,8 +363,11 @@ int proj_load(const char *path, project *p, char *err, size_t nerr) {
     *strrchr(p->root, '/') = 0;
     if (!*p->root) set_str(&p->root, "/");
 
+    project other;                                   /* another target's keys go here: checked, then dropped */
+    memset(&other, 0, sizeof other);
+    project *into = p;
     flagset *sect = &p->base;
-    int lineno = 0, bad = 0;
+    int where = S_BASE, lineno = 0, bad = 0;
     for (char *line = text, *next; line && !bad; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0;
@@ -274,51 +375,58 @@ int proj_load(const char *path, project *p, char *err, size_t nerr) {
         strip_comment(line);
         char *s = trim(line);
         if (!*s) continue;
+        char at[600];
+        snprintf(at, sizeof at, "%s:%d", p->file, lineno);
         if (*s == '[') {
             char *e = strchr(s, ']');
-            if (e) *e = 0;
+            if (!e) { bad = snprintf(err, nerr, "%s: no ']'", at); break; }
+            *e = 0;
             char *name = trim(s + 1);
-            if (!e) bad = snprintf(err, nerr, "%s:%d: no ']'", p->file, lineno);
-            else if (!strcmp(name, "debug")) sect = &p->debug;
-            else if (!strcmp(name, "release")) sect = &p->release;
-            else bad = snprintf(err, nerr, "%s:%d: unknown section [%s] (debug or release)", p->file, lineno, name);
-            if (!bad) sect->given = 1;
+            const char *word = NULL;
+            if (!strncmp(name, "config", 6) && (name[6] == ' ' || name[6] == '\t')) word = "config";
+            else if (!strncmp(name, "target", 6) && (name[6] == ' ' || name[6] == '\t')) word = "target";
+            if (word) name = trim(name + 6);
+            if (!word && strcmp(name, "debug") && strcmp(name, "release")) {
+                bad = snprintf(err, nerr, "%s: unknown section [%s] (debug, release, config NAME or target NAME)", at, name);
+                break;
+            }
+            if (!good_name(name)) { bad = snprintf(err, nerr, "%s: '%s' can't name a %s (letters, digits, _ - . +)", at, name, word ? word : "config"); break; }
+            if (word && !strcmp(word, "target")) {
+                if (sv_has(&p->targets, name)) { bad = snprintf(err, nerr, "%s: [target %s] again", at, name); break; }
+                sv_push(&p->targets, name);
+                if (!p->target && (want ? !strcmp(want, name) : 1)) p->target = xstrdup(name);
+                int mine = p->target && !strcmp(p->target, name);
+                into = mine ? p : &other;
+                sect = &into->base;
+                where = S_TARGET;
+                continue;
+            }
+            pconfig *c = config_find(p, name);
+            if (!c) c = config_add(p, name);
+            into = p;
+            sect = &c->f;
+            sect->given = 1;
+            where = S_CONFIG;
             continue;
         }
         char *eq = strchr(s, '=');
-        if (!eq) { bad = snprintf(err, nerr, "%s:%d: expected key = value", p->file, lineno); break; }
+        if (!eq) { bad = snprintf(err, nerr, "%s: expected key = value", at); break; }
         *eq = 0;
-        char *k = trim(s), *v = trim(eq + 1);
-        if (!strcmp(k, "cflags")) split_words(v, &sect->cflags);
-        else if (!strcmp(k, "cxxflags")) split_words(v, &sect->cxxflags);
-        else if (!strcmp(k, "ldflags")) split_words(v, &sect->ldflags);
-        else if (!strcmp(k, "libs")) split_words(v, &sect->libs);
-        else if (sect != &p->base) bad = snprintf(err, nerr, "%s:%d: only cflags, cxxflags, ldflags and libs go in a section", p->file, lineno);
-        else if (!strcmp(k, "name")) set_str(&p->name, v);
-        else if (!strcmp(k, "kind")) {
-            if (strcmp(v, "exe") && strcmp(v, "lib") && strcmp(v, "shared"))
-                bad = snprintf(err, nerr, "%s:%d: kind is exe, lib or shared", p->file, lineno);
-            else set_str(&p->kind, v);
-        }
-        else if (!strcmp(k, "main")) set_str(&p->main, v);
-        else if (!strcmp(k, "std.c")) set_str(&p->std_c, v);
-        else if (!strcmp(k, "std.cxx")) set_str(&p->std_cxx, v);
-        else if (!strcmp(k, "cc")) set_str(&p->cc, v);
-        else if (!strcmp(k, "cxx")) set_str(&p->cxx, v);
-        else if (!strcmp(k, "ar")) set_str(&p->ar, v);
-        else if (!strcmp(k, "incdir")) split_words(v, &p->incdirs);
-        else if (!strcmp(k, "exclude")) split_words(v, &p->exclude);
-        else if (!strcmp(k, "test")) { split_words(v, &p->test); p->test_given = 1; }
-        else if (!strcmp(k, "source")) split_words(v, &p->extern_src);
-        else if (!strcmp(k, "args")) split_words(v, &p->args);
-        else if (!strcmp(k, "build")) {
-            if (!strcmp(v, "cargo")) p->cargo = 1;
-            else if (strcmp(v, "hxide")) bad = snprintf(err, nerr, "%s:%d: build is hxide or cargo", p->file, lineno);
-        }
-        else bad = snprintf(err, nerr, "%s:%d: unknown key '%s'", p->file, lineno, k);
+        bad = set_key(into, sect, where, trim(s), trim(eq + 1), err, nerr, at);
     }
+    proj_free(&other);
     free(text);
     if (bad) { proj_free(p); return -1; }
+    if (want && !p->target) {
+        buf b = { 0 };
+        for (int i = 0; i < p->targets.n; i++) buf_addf(&b, "%s%s", i ? ", " : "", p->targets.v[i]);
+        snprintf(err, nerr, "%s: no target '%s'%s%s", p->file, want, p->targets.n ? " (it has " : " (it has none)", p->targets.n ? b.s : "");
+        if (p->targets.n) snprintf(err + strlen(err), nerr - strlen(err), ")");
+        buf_free(&b);
+        proj_free(p);
+        return -1;
+    }
+    if (p->cargo && p->targets.n) { snprintf(err, nerr, "%s: targets are for hxide's own builds, not cargo's", p->file); proj_free(p); return -1; }
 
     if (p->cargo) {
         char *m = xprintf("%s/Cargo.toml", p->root);
@@ -336,8 +444,8 @@ defaults:
     if (!p->std_c) p->std_c = xstrdup("c17");
     if (!p->std_cxx) p->std_cxx = xstrdup("c++20");
     if (!p->test_given) { sv_push(&p->test, "/tests/"); sv_push(&p->test, "/test/"); }
-    if (!p->debug.given) split_words("-O0 -g3", &p->debug.cflags);
-    if (!p->release.given) split_words("-O2 -DNDEBUG", &p->release.cflags);
+    if (!p->configs[0].f.given) split_words("-O0 -g3", &p->configs[0].f.cflags);
+    if (!p->configs[1].f.given) split_words("-O2 -DNDEBUG", &p->configs[1].f.cflags);
     const char *e;
     if ((e = getenv("HXIDE_CC")) && *e) set_str(&p->cc, e); else if (!p->cc) p->cc = xstrdup("clang");
     if ((e = getenv("HXIDE_CXX")) && *e) set_str(&p->cxx, e); else if (!p->cxx) p->cxx = xstrdup("clang++");
@@ -345,18 +453,22 @@ defaults:
     return 0;
 }
 
-static void flags_free(flagset *f) { sv_free(&f->cflags); sv_free(&f->cxxflags); sv_free(&f->ldflags); sv_free(&f->libs); }
+static void flags_free(flagset *f) { sv_free(&f->cflags); sv_free(&f->cxxflags); sv_free(&f->ldflags); sv_free(&f->libs); sv_free(&f->defines); }
 
 void proj_free(project *p) {
     free(p->root); free(p->file); free(p->name); free(p->kind); free(p->main);
     free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar); free(p->manifest);
-    flags_free(&p->base); flags_free(&p->debug); flags_free(&p->release);
+    flags_free(&p->base);
+    for (int i = 0; i < p->nconfigs; i++) { free(p->configs[i].name); flags_free(&p->configs[i].f); }
+    free(p->configs);
+    sv_free(&p->targets); free(p->target); sv_free(&p->folders);
     sv_free(&p->incdirs); sv_free(&p->exclude); sv_free(&p->test); sv_free(&p->extern_src); sv_free(&p->args);
     memset(p, 0, sizeof *p);
 }
 
 const flagset *proj_config(const project *p, const char *cfg) {
-    if (!strcmp(cfg, "debug")) return &p->debug;
-    if (!strcmp(cfg, "release")) return &p->release;
-    return NULL;
+    pconfig *c = cfg ? config_find(p, cfg) : NULL;
+    return c ? &c->f : NULL;
 }
+
+char *proj_outdir(const project *p, const char *cfg) { return p->target ? xprintf("%s/%s", p->target, cfg) : xstrdup(cfg); }

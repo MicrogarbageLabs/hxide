@@ -388,7 +388,8 @@ static void notify(void *ctx, int what, const char *text) {
     ws_leave(a, was);
 }
 
-/* The breakpoints and watches, kept in .hxide/session between runs; paths in the project are relative. */
+/* The breakpoints and watches, and the target and config picked, kept in .hxide/session between
+   runs; paths in the project are relative. */
 static char *session_path(app *a) { return xprintf("%s/.hxide/session", a->w->proj.root); }
 
 static void session_load(app *a) {
@@ -396,7 +397,10 @@ static void session_load(app *a) {
     char *text = read_file(sp, NULL);
     free(sp);
     if (!text) return;
+    char *target = NULL, *config = NULL;
     for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+        if (starts_with(line, "target ")) { free(target); target = xstrdup(line + 7); continue; }
+        if (starts_with(line, "config ")) { free(config); config = xstrdup(line + 7); continue; }
         if (starts_with(line, "break ")) {
             char *colon = strrchr(line, ':');
             if (!colon) continue;
@@ -407,13 +411,21 @@ static void session_load(app *a) {
         } else if (starts_with(line, "watch ")) dbg_watch_add(&a->w->dbg, line + 6);
     }
     free(text);
+    if (target && sv_has(&a->w->proj.targets, target) && (!a->w->proj.target || strcmp(target, a->w->proj.target)))
+        app_set_target(a, target);
+    if (config && proj_config(&a->w->proj, config)) snprintf(a->w->config, sizeof a->w->config, "%s", config);
+    free(target); free(config);
 }
 
 static void session_save(app *a) {
     char *sp = session_path(a);
-    if (!a->w->dbg.nbps && !a->w->dbg.nwatches && mtime_ns(sp) < 0) { free(sp); return; }
+    int picked = a->w->proj.target ? strcmp(a->w->proj.target, a->w->proj.targets.v[0]) : 0;
+    picked |= strcmp(a->w->config, "debug") != 0;
+    if (!a->w->dbg.nbps && !a->w->dbg.nwatches && !picked && mtime_ns(sp) < 0) { free(sp); return; }
     buf b = { 0 };
-    buf_adds(&b, "# hxide: breakpoints and watches\n");
+    buf_adds(&b, "# hxide: breakpoints and watches, and what's picked\n");
+    if (a->w->proj.target) buf_addf(&b, "target %s\n", a->w->proj.target);
+    buf_addf(&b, "config %s\n", a->w->config);
     size_t rn = strlen(a->w->proj.root);
     for (int i = 0; i < a->w->dbg.nbps; i++) {
         const char *p = a->w->dbg.bps[i].path;
@@ -451,6 +463,11 @@ void debug_start(app *a) {
    it's given, else the package's name, else the only program cargo made */
 static char *program_of(app *a) {
     const project *p = &a->w->proj;
+    if (!p->cargo) {
+        char *dir = proj_outdir(p, a->w->config), *rel = xprintf("dist/%s/%s", dir, p->name);
+        free(dir);
+        return rel;
+    }
     char *rel = xprintf("dist/%s/%s", a->w->config, p->main && p->cargo ? p->main : p->name);
     if (!p->cargo || !access(rel, X_OK)) return rel;
     free(rel);

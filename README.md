@@ -23,7 +23,7 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
   - **The dot on a tab:** green while its program runs, yellow while it's stopped, blue while it builds, and grey once it has exited. A project that stops in the background gets a brighter dot, and the status bar says so ("client: stopped at breakpoint, net.c:88"). Switching to it shows where.
   - **Opening and closing:** the + after the tabs, or File > Open Project (Ctrl+Shift+O), takes a .hxproj file or a folder with one in it, and `hxide ide --project PATH` opens more at the start. A Cargo.toml, or a folder with one, opens a Rust project. The x on a tab, middle-click, or File > Close Project closes it; unsaved files warn once. Ctrl+Shift+PageDown and Ctrl+Shift+PageUp move between projects.
   - **One window per project:** a project open in two hxide windows would share build/, dist/ and its breakpoints, so the second one warns. `.hxide/lock` is held while it's open.
-- **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build and a debug/release dropdown; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
+- **Menus and toolbar:** File, Edit, Build and Debug menus (Alt+F, E, B, D, then arrows and Enter), and a toolbar in three groups: new, open, save, save all, close; build, rebuild, clean, test, stop the build, a configuration dropdown, and a target dropdown when the project has targets; then start or continue debugging, pause, stop, and step over, into and out. Buttons that can't do anything now are grayed out (the stepping ones until the program is stopped). Hovering one shows its name and shortcut. The menus, the toolbar and the shortcuts all come from one table of commands, so they always agree.
 - **Open File** (Ctrl+O) is a file browser: a path you can type, with the folder it names listed below and narrowed to what starts with what you've typed after the last slash. Folders come first and hidden files show when you type a dot. Up and Down pick, Tab completes, and Enter or a click opens a folder or the file. Backspace past a slash goes up a folder, and Project, Home and / jump. `~` is your home folder. Files outside the project open too.
 - **New File** (Ctrl+N) and **New Folder** (Ctrl+Shift+N) use the same browser, starting in the folder of the file you're editing: go to the folder, type the name (any extension), and press Enter. A new file opens straight away.
 - **The trash:** Shift+Delete on a row, or the bin that shows when you hover one, asks first, then moves it to the desktop's trash (`~/.local/share/Trash`, as file managers use, so it can be restored from there). A folder goes with everything in it, and nothing is deleted outright. File > Move File to Trash does the same for the file you're editing. Open files inside it are closed, and if one isn't saved, nothing is moved.
@@ -63,7 +63,8 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
 
   | | |
   |---|---|
-  | Ctrl+B, Ctrl+Shift+B, Ctrl+T, Ctrl+R | build, rebuild, test, switch debug and release |
+  | Ctrl+B, Ctrl+Shift+B, Ctrl+T | build, rebuild, test |
+  | Ctrl+R, Ctrl+Shift+R | the next configuration, the next target |
   | Ctrl+N, Ctrl+Shift+N | new file, new folder |
   | Ctrl+O, Ctrl+P, Ctrl+W, Ctrl+Shift+W | open a file, go to a file in the project, close the file, close all |
   | Ctrl+Tab, Ctrl+Shift+Tab (or Ctrl+PageDown, Ctrl+PageUp) | the next and previous tab |
@@ -108,6 +109,9 @@ hxide rebuild               # clean debug, then build it
 hxide test --junit out.xml  # build, run the unit tests, exit 1 if any failed
 hxide files                 # what's built, what's a test, what's excluded
 hxide clean [release]
+hxide build size -t pro     # a config of the project's own, for one target: dist/pro/size/
+hxide test --all-targets    # each target in turn
+hxide targets               # the project's targets and configs
 ```
 
 `-j N` sets the number of compiles at once (default: one per CPU), and `-v` prints each command. `-p PATH` picks the project file. Otherwise hxide looks in the current directory and then the ones above it.
@@ -157,6 +161,31 @@ ldflags = -fsanitize=address
 cflags  = -O2 -DNDEBUG
 ```
 
+### Folders, targets and configurations
+
+```ini
+# widget.hxproj -- one product, built as several variants
+name    = widget
+folder  = src tests ../common   # what's in the project; without folder =, everything under the root
+defines = USE_LOG               # -D for each, in every target and config
+
+[config size]                   # a configuration of your own, beside debug and release
+cflags  = -Os -g
+
+[target basic]                  # a variant: any key from the top, for this target only
+defines = WIDGET_BASIC
+exclude = src/pro/**
+
+[target pro]
+defines = WIDGET_PRO WITH_DISPLAY
+```
+
+- **Folders:** with `folder =` lines, only the files under them are in the project and shown in the project window. A folder can be outside the root (`../common`): it shows at the top level under its own path, and its objects go under `build/obj/.../ext/`.
+- **Targets** are variants of one product. Keys in a `[target NAME]` section apply only when that target is built: lists such as `defines`, `cflags`, `exclude` and `folder` add to the top section's, and single values such as `kind` or `main` replace them. `name` and `build` belong to the whole project. The first target is the default.
+- **Each target builds into its own folders:** `build/obj/<target>/<config>/` and `dist/<target>/<config>/`. A project without targets keeps `dist/<config>/`.
+- **Configurations:** `[debug]` and `[release]` are `[config debug]` and `[config release]`. A config of your own has no flags until you give it some. Config sections take `cflags`, `cxxflags`, `ldflags`, `libs` and `defines`.
+- **In the window:** the target dropdown beside the configuration's picks which one is built, tested and debugged, and Build All Targets builds each. The project window shows that target's files, and ticking a file in or out of the build edits that target's section. The target and configuration picked are kept in `.hxide/session`.
+
 - **Sources** are `.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.s` and `.S` files. `build/`, `dist/` and hidden directories are never sources.
 - **Patterns** work like `.gitignore`. A name with no slash matches at any depth. A slash anchors it to the root, and a trailing slash matches directories only. `*` stays within a folder and `**` crosses folders. `!` brings back something an earlier line excluded.
 - **Compilers** are `clang` and `clang++` unless `cc =`/`cxx =` in the file or `HXIDE_CC`/`HXIDE_CXX` say otherwise. C++ objects link with the C++ compiler.
@@ -171,7 +200,8 @@ build/<config>/test-results.jsonl    the last run's results
 build/compile_commands.json          for clangd and the editor
 build/cargo/                         a Rust project's cargo files (CARGO_TARGET_DIR)
 dist/<config>/<name>                 the program, lib<name>.a or lib<name>.so
-.hxide/session                       the window's breakpoints and watches
+dist/<target>/<config>/<name>        ... for a project with targets (and build/obj/<target>/<config>/)
+.hxide/session                       the window's breakpoints and watches, and the target and config picked
 .hxide/lock                          held while a window has the project open
 ```
 
@@ -208,7 +238,7 @@ TEST(adds) {
 
 | | What |
 |---|---|
-| `tests/proj_test.c` (7 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers |
+| `tests/proj_test.c` (8 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers; targets (the first by default, lists adding and single values replacing, an unknown one named), configs of your own, and folders from outside the root |
 | `tests/edit_test.c` (11 tests) | the text model: undo a word at a time and back to unmodified, typing over a selection, Enter's indent and braces, soft-tab backspace, block indent and outdent, comments, word and line moves through UTF-8 and tabs, word and line selection, find wrapping both ways with case and whole word, replace and replace all as one step, paste and CRLF round trips, permissions kept |
 | `tests/hilite_test.c` (5 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines. The Rust lexer: keywords, types and capitalised names, macros, attributes, lifetimes and char literals, `0..10` ranges, raw strings, strings and comments across lines |
 | `tests/cargo_test.c` (3 tests) | reading `cargo test` output: passes, failures with where they panicked and the message, ignored tests with their reason, doctests' places; a Cargo.toml found from a folder inside it, its package name, program or library, Rust file classes, and a `.hxproj` with `build = cargo` beside it |
@@ -216,8 +246,8 @@ TEST(adds) {
 | `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
 | `tests/debug_test.c` (3 tests) | a session with the real `lldb-dap` (skipped without it or clang) on a program built for the test: a breakpoint verified and hit with its arguments passed, the frames' names, lines and files, locals of the top frame and of a caller opened, a step showing the caller's `count` change through a pointer and marked, what stays open across steps, a struct seen through a pointer changing, watches evaluated in a chosen frame, the program's output and exit code. Also an adapter that isn't there, and breakpoints moving with edited lines |
 | `tests/fileops_test.c` (3 tests) | making files and folders (with the folders above them, and not twice); copying a folder whole (modes kept, links staying links), not over what's there or into itself; moving; names not taken ("x copy.c", "x copy 2.c"); the trash, in a trash of the test's own: a folder moved whole with what's in it, its `.trashinfo` with the original path (spaces escaped) and the date, a second thing of the same name getting `.2`, and refusing what isn't there, `/`, and what's already in the trash |
-| `tests/model_test.c` (5 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
-| `tests/run.sh` (49 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
+| `tests/model_test.c` (7 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder, and in the loaded target's section; folders from outside the root at the top level; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
+| `tests/run.sh` (58 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; targets built one at a time and all together into their own folders, a config of your own, folders from outside the root, unknown targets and configs named, and cleaning one target; a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
 
 ## Roadmap
 

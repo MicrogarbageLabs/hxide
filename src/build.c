@@ -122,18 +122,20 @@ static int needs_compile(const job *x) {
 static void push_flags(strv *a, const project *p, const flagset *cfg, int cxx, int pic, int test) {
     sv_append(a, &p->base.cflags);
     sv_append(a, &cfg->cflags);
+    for (int i = 0; i < p->base.defines.n; i++) sv_push_own(a, xprintf("-D%s", p->base.defines.v[i]));
+    for (int i = 0; i < cfg->defines.n; i++) sv_push_own(a, xprintf("-D%s", cfg->defines.v[i]));
     if (cxx) { sv_append(a, &p->base.cxxflags); sv_append(a, &cfg->cxxflags); }
     for (int i = 0; i < p->incdirs.n; i++) sv_push_own(a, xprintf("-I%s", p->incdirs.v[i]));
     if (test && hxtest_include_dir()) sv_push_own(a, xprintf("-I%s", hxtest_include_dir()));
     if (pic) sv_push(a, "-fPIC");
 }
 
-/* where a source's object goes: its path under build/obj/<cfg>/, and files from
+/* where a source's object goes: its path under build/obj/<dir>/ (dir: the config, or target/config), and files from
    outside the root (source = ../x/y.c) under ext/, with each .. as "up" */
-static char *obj_base(const char *cfg, const char *src) {
-    if (src[0] != '/' && !starts_with(src, "../")) return xprintf("build/obj/%s/%s", cfg, src);
+static char *obj_base(const char *dir, const char *src) {
+    if (src[0] != '/' && !starts_with(src, "../")) return xprintf("build/obj/%s/%s", dir, src);
     buf b = { 0 };
-    buf_addf(&b, "build/obj/%s/ext", cfg);
+    buf_addf(&b, "build/obj/%s/ext", dir);
     for (const char *c = src; *c;) {
         if (*c == '/') { c++; continue; }
         const char *e = strchr(c, '/');
@@ -145,10 +147,10 @@ static char *obj_base(const char *cfg, const char *src) {
     return b.s;
 }
 
-static void plan_compile(jobs_t *J, const project *p, const char *cfg, const char *src, int test) {
+static void plan_compile(jobs_t *J, const project *p, const char *cfg, const char *dir, const char *src, int test) {
     job *x = job_add(J);
     x->src = xstrdup(src);
-    char *base = obj_base(cfg, src);
+    char *base = obj_base(dir, src);
     x->obj = xprintf("%s.o", base);
     x->dep = xprintf("%s.d", base);
     x->cmdfile = xprintf("%s.cmd", base);
@@ -254,7 +256,7 @@ static int run_compiles(jobs_t *J, const project *p, const build_opts *o, build_
 
 /* ---- linking ---------------------------------------------------------------------- */
 
-static int link_one(const project *p, const char *cfg, const build_opts *o, const strv *objs,
+static int link_one(const project *p, const char *cfg, const char *dir, const build_opts *o, const strv *objs,
                     const char *out, int kind_lib, int kind_shared, int any_cxx, int *linked) {
     strv a = { 0 };
     const flagset *f = proj_config(p, cfg);
@@ -272,8 +274,8 @@ static int link_one(const project *p, const char *cfg, const build_opts *o, cons
         for (int i = 0; i < f->libs.n; i++) sv_push_own(&a, xprintf("-l%s", f->libs.v[i]));
     }
     char *base = strrchr(out, '/');
-    char *cmdfile = xprintf("build/obj/%s/link-%s.cmd", cfg, base ? base + 1 : out);
-    char *log = xprintf("build/obj/%s/link-%s.log", cfg, base ? base + 1 : out);
+    char *cmdfile = xprintf("build/obj/%s/link-%s.cmd", dir, base ? base + 1 : out);
+    char *log = xprintf("build/obj/%s/link-%s.log", dir, base ? base + 1 : out);
     int64_t t = mtime_ns(out);
     int need = t < 0 || command_changed(cmdfile, &a);
     for (int i = 0; i < objs->n && !need; i++) need = mtime_ns(objs->v[i]) > t;
@@ -351,7 +353,12 @@ static const char *HXTEST_MAIN_C = "/* made by hxide: the test runner */\n#defin
 int build(const project *p, const build_opts *o, build_result *r) {
     memset(r, 0, sizeof *r);
     const char *cfg = o->config ? o->config : "debug";
-    if (!proj_config(p, cfg)) { fprintf(stderr, "hxide: no config '%s' (debug or release)\n", cfg); return -1; }
+    if (!proj_config(p, cfg)) {
+        fprintf(stderr, "hxide: no config '%s' (", cfg);
+        for (int i = 0; i < p->nconfigs; i++) fprintf(stderr, "%s%s", i ? ", " : "", p->configs[i].name);
+        fprintf(stderr, ")\n");
+        return -1;
+    }
     if (!find_in_path(p->cc)) {
         fprintf(stderr, "hxide: can't find the C compiler '%s' (install it, or set HXIDE_CC or cc = in the project)\n", p->cc);
         return -1;
@@ -374,22 +381,23 @@ int build(const project *p, const build_opts *o, build_result *r) {
         return -1;
     }
 
+    char *dir = proj_outdir(p, cfg);
     jobs_t J = { 0 };
-    for (int i = 0; i < srcs.n; i++) plan_compile(&J, p, cfg, srcs.v[i], 0);
+    for (int i = 0; i < srcs.n; i++) plan_compile(&J, p, cfg, dir, srcs.v[i], 0);
     int nmain = J.n;
     char *runner = NULL;
     if (o->tests && tests.n) {
         if (!hxtest_include_dir()) {
             fprintf(stderr, "hxide: can't find hxtest.h (set HXIDE_INCLUDE to its directory)\n");
-            jobs_free(&J); sv_free(&srcs); sv_free(&tests);
+            jobs_free(&J); sv_free(&srcs); sv_free(&tests); free(dir);
             return -1;
         }
-        runner = xprintf("build/obj/%s/hxtest_main.c", cfg);
+        runner = xprintf("build/obj/%s/hxtest_main.c", dir);
         char *have = read_file(runner, NULL);
         if (!have || strcmp(have, HXTEST_MAIN_C)) write_file(runner, HXTEST_MAIN_C, strlen(HXTEST_MAIN_C));
         free(have);
-        for (int i = 0; i < tests.n; i++) plan_compile(&J, p, cfg, tests.v[i], 1);
-        plan_compile(&J, p, cfg, runner, 1);
+        for (int i = 0; i < tests.n; i++) plan_compile(&J, p, cfg, dir, tests.v[i], 1);
+        plan_compile(&J, p, cfg, dir, runner, 1);
     }
 
     int rc = run_compiles(&J, p, o, r);
@@ -399,10 +407,10 @@ int build(const project *p, const build_opts *o, build_result *r) {
     if (!rc && nmain) {
         strv objs = { 0 };
         for (int i = 0; i < nmain; i++) sv_push(&objs, J.v[i].obj);
-        r->output = is_lib ? xprintf("dist/%s/lib%s.a", cfg, p->name)
-                  : is_shared ? xprintf("dist/%s/lib%s.so", cfg, p->name)
-                  : xprintf("dist/%s/%s", cfg, p->name);
-        rc = link_one(p, cfg, o, &objs, r->output, is_lib, is_shared, any_cxx, &r->linked);
+        r->output = is_lib ? xprintf("dist/%s/lib%s.a", dir, p->name)
+                  : is_shared ? xprintf("dist/%s/lib%s.so", dir, p->name)
+                  : xprintf("dist/%s/%s", dir, p->name);
+        rc = link_one(p, cfg, dir, o, &objs, r->output, is_lib, is_shared, any_cxx, &r->linked);
         sv_free(&objs);
     } else if (!rc && !nmain) {
         printf("no sources to build in %s\n", p->root);
@@ -419,14 +427,15 @@ int build(const project *p, const build_opts *o, build_result *r) {
             sv_push(&objs, J.v[i].obj);
             tcxx |= J.v[i].cxx;
         }
-        r->test_binary = xprintf("build/%s/%s-tests", cfg, p->name);
+        r->test_binary = xprintf("build/%s/%s-tests", dir, p->name);
         int linked = 0;
-        if (!rc) rc = link_one(p, cfg, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
+        if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
         r->linked |= linked;
         sv_free(&objs);
         free(mainsrc);
     }
     free(runner);
+    free(dir);
     jobs_free(&J);
     sv_free(&srcs);
     sv_free(&tests);

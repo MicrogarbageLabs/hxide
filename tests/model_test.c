@@ -148,3 +148,55 @@ TEST(text_lines_and_tabs) {
     textdoc_free(&d);
     char *c = xprintf("rm -rf %s", f); if (system(c)) { } free(c); free(path); free(f);
 }
+
+TEST(a_targets_excludes_go_in_its_section) {
+    char *d = mkproj("name = p\n\n[target a]\nexclude = old/\n\n[target b]\ncflags = -g\n");
+    REQUIRE(d);
+    project p; char err[256] = "";
+    REQUIRE(proj_load_target(d, "b", &p, err, sizeof err) == 0);
+    REQUIRE(proj_set_excluded(&p, "src/b.c", 1, err, sizeof err) == 0);
+    char *t = proj_text(&p);
+    CHECK_STR(t, "name = p\n\n[target a]\nexclude = old/\n\n[target b]\ncflags = -g\nexclude = src/b.c\n");
+    free(t);
+    CHECK_STR(p.target, "b");                                     /* still the same target */
+    proj_free(&p);
+    REQUIRE(proj_load_target(d, "a", &p, err, sizeof err) == 0);
+    CHECK_EQ(proj_classify(&p, "src/b.c"), FILE_SOURCE);          /* the other target's is its own */
+    REQUIRE(proj_set_excluded(&p, "old/x.c", 0, err, sizeof err) == 0);
+    t = proj_text(&p);
+    CHECK_STR(t, "name = p\n\n[target a]\nexclude = old/\nexclude = !old/x.c\n\n[target b]\ncflags = -g\nexclude = src/b.c\n");
+    free(t);
+    proj_free(&p);
+    rmproj(d);
+}
+
+TEST(folders_from_outside_show_at_the_top) {
+    char *d = mkproj("");
+    REQUIRE(d);
+    const char *base = strrchr(d, '/') + 1;                       /* ../<this one's name>-ext: its own */
+    char *e = xprintf("%s-ext", d), *x = xprintf("%s/lib.c", e), *rel = xprintf("../%s-ext", base);
+    char *text = xprintf("name = p\nfolder = src %s\n", rel), *pf = xprintf("%s/p.hxproj", d);
+    REQUIRE(write_file(pf, text, strlen(text)) == 0);
+    char *rm = xprintf("rm -rf %s", e);
+    REQUIRE(write_file(x, "", 0) == 0);
+    project p; char err[256] = "";
+    REQUIRE(proj_load(d, &p, err, sizeof err) == 0);
+    fnode *root = ftree_scan(&p, NULL), **rows;
+    int n = ftree_project_rows(root, &rows);
+    /* src, its files, the project file; not tests/, include/ or old/ */
+    int saw_ext = 0, saw_lib = 0, saw_tests = 0, saw_hdr = 0;
+    for (int i = 0; i < n; i++) {
+        saw_ext |= rows[i]->ext_folder && !strcmp(rows[i]->name, rel);
+        saw_lib |= starts_with(rows[i]->rel, rel) && ends_with(rows[i]->rel, "/lib.c") && rows[i]->kind == FILE_SOURCE;
+        saw_tests |= !strcmp(rows[i]->rel, "tests");
+        saw_hdr |= !strcmp(rows[i]->rel, "include/a.h");
+    }
+    CHECK(saw_ext && saw_lib);
+    CHECK(!saw_tests && !saw_hdr);
+    free(rows);
+    ftree_free(root);
+    proj_free(&p);
+    if (system(rm)) { }
+    free(rm); free(x); free(e); free(rel); free(text); free(pf);
+    rmproj(d);
+}

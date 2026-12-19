@@ -11,6 +11,8 @@
 #define _XOPEN_SOURCE 700
 #include "ui.h"
 
+#include <stdint.h>
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -215,7 +217,22 @@ static void do_clean(app *a) { app_run(a, "clean"); }
 static void do_test(app *a) { app_run(a, "test"); }
 static void do_debug_cfg(app *a) { app_set_config(a, "debug"); }
 static void do_release_cfg(app *a) { app_set_config(a, "release"); }
-static void do_toggle_cfg(app *a) { app_set_config(a, strcmp(a->w->config, "debug") ? "debug" : "release"); }
+static void do_toggle_cfg(app *a) {                 /* the next config, round */
+    const project *p = &a->w->proj;
+    int i = 0;
+    while (i < p->nconfigs && strcmp(p->configs[i].name, a->w->config)) i++;
+    app_set_config(a, p->configs[(i + 1) % p->nconfigs].name);
+}
+static void do_next_tgt(app *a) {
+    const project *p = &a->w->proj;
+    if (!p->targets.n) return;
+    int i = 0;
+    while (i < p->targets.n && (!p->target || strcmp(p->targets.v[i], p->target))) i++;
+    char *t = xstrdup(p->targets.v[(i + 1) % p->targets.n]);   /* the list goes with the old project */
+    app_set_target(a, t);
+    free(t);
+}
+static void do_build_all(app *a) { a->w->all_targets = 1; app_run(a, "build"); if (!a->w->running) a->w->all_targets = 0; }
 static void do_pause(app *a) { dbg_pause(&a->w->dbg); }
 static void do_stop_debug(app *a) { dbg_stop(&a->w->dbg); }
 static void do_over(app *a) { dbg_next(&a->w->dbg); }
@@ -238,6 +255,8 @@ static int has_bps(app *a) { return a->w->dbg.nbps > 0; }
 static int is_debug_cfg(app *a) { return !strcmp(a->w->config, "debug"); }
 static int is_release_cfg(app *a) { return !strcmp(a->w->config, "release"); }
 static int pane_shown(app *a) { return a->w->dbg_shown; }
+static int has_targets(app *a) { return a->w->proj.targets.n > 1; }
+static int idle_targets(app *a) { return !a->w->running && a->w->proj.targets.n > 1; }
 static const char *debug_label(app *a) { return a->w->dbg.state == DBG_STOPPED ? "Continue" : "Start Debugging"; }
 
 enum { NOBIND = 0, BIND = 1 };
@@ -299,7 +318,9 @@ static const cmd CMDS[] = {
     { "stop_build", "Stop Build", "Esc", IC_STOP_BUILD, NOBIND, 0, 0, app_stop, building, NULL, NULL },
     { "cfg_debug", "Debug Configuration", NULL, 0, NOBIND, 0, 0, do_debug_cfg, NULL, is_debug_cfg, NULL },
     { "cfg_release", "Release Configuration", NULL, 0, NOBIND, 0, 0, do_release_cfg, NULL, is_release_cfg, NULL },
-    { "cfg_toggle", "Switch Configuration", "Ctrl+R", 0, BIND, 'r', C, do_toggle_cfg, NULL, NULL, NULL },
+    { "cfg_toggle", "Next Configuration", "Ctrl+R", 0, BIND, 'r', C, do_toggle_cfg, NULL, NULL, NULL },
+    { "tgt_next", "Next Target", "Ctrl+Shift+R", 0, BIND, 'r', C | S, do_next_tgt, has_targets, NULL, NULL },
+    { "build_all", "Build All Targets", NULL, 0, NOBIND, 0, 0, do_build_all, idle_targets, NULL, NULL },
 
     { "debug", "Start Debugging", "F5", IC_DEBUG, BIND, F(5), 0, debug_continue_or_start, can_debug, NULL, debug_label },
     { "pause", "Pause", "F6", IC_PAUSE, BIND, F(6), 0, do_pause, prog_running, NULL, NULL },
@@ -351,7 +372,7 @@ static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 static const char *const MENUS[NBAR][32] = {
     { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "open_project", "close_project", "next_project", "prev_project", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
-    { "build", "rebuild", "clean", "-", "test", "-", "stop_build", "-", "cfg_debug", "cfg_release", NULL },
+    { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
 };
 
@@ -576,7 +597,7 @@ static int menubar_on(hxu_surface *s, hxu_event *e) {
 
 static const char *const TOOLS[] = {
     "new", "new_dir", "open", "save", "save_all", "close", "|",
-    "build", "rebuild", "clean", "test", "stop_build", "cfg", "|",
+    "build", "rebuild", "clean", "test", "stop_build", "cfg", "tgt", "|",
     "debug", "pause", "stop_debug", "over", "into", "out",
 };
 #define NTOOLS ((int)(sizeof TOOLS / sizeof TOOLS[0]))
@@ -632,37 +653,111 @@ static int tbtn_on(hxu_surface *s, hxu_event *e) {
     return 0;
 }
 
-/* the configuration: a dropdown */
-static void cfg_draw(hxu_surface *s, hxu_canvas *c) {
-    app *a = hxu_user(s);
+/* the configuration and the target (variant): dropdowns */
+static void dropdown_draw(app *a, hxu_surface *s, hxu_canvas *c, const char *text, int hover) {
     hxu_rect r = hxu_bounds(s);
-    hxu_fill(c, r, HXU_DP(5), a->cfg_hover ? C_HOVER : C_BG);
+    hxu_fill(c, r, HXU_DP(5), hover ? C_HOVER : C_BG);
     hxu_stroke(c, r, HXU_DP(5), HXU_DP(1), C_LINE);
-    hxu_draw_text(c, a->sans, a->fs, HXU_DP(10), (r.h + a->ascent) / 2 - HXU_DP(1), a->w->config, -1, C_ACCENT);
+    hxu_draw_text(c, a->sans, a->fs, HXU_DP(10), (r.h + a->ascent) / 2 - HXU_DP(1), text, -1, C_ACCENT);
     hxu_unit cx = r.w - HXU_DP(13), cy = r.h / 2;
     hxu_line(c, cx - HXU_DP(4), cy - HXU_DP(2), cx, cy + HXU_DP(2), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
     hxu_line(c, cx, cy + HXU_DP(2), cx + HXU_DP(4), cy - HXU_DP(2), HXU_DP(1.5), HXU_CAP_ROUND, C_DIM);
 }
 
-static int cfg_on(hxu_surface *s, hxu_event *e) {
+static void cfg_draw(hxu_surface *s, hxu_canvas *c) { app *a = hxu_user(s); dropdown_draw(a, s, c, a->w->config, a->cfg_hover); }
+static void tgt_draw(hxu_surface *s, hxu_canvas *c) { app *a = hxu_user(s); dropdown_draw(a, s, c, a->w->proj.target ? a->w->proj.target : "", a->tgt_hover); }
+
+static void pick_cfg(app *a, void *arg) {
+    int i = (int)(intptr_t)arg;
+    if (i < a->w->proj.nconfigs) app_set_config(a, a->w->proj.configs[i].name);
+}
+
+static void pick_tgt(app *a, void *arg) {
+    int i = (int)(intptr_t)arg;
+    if (i >= a->w->proj.targets.n) return;
+    char *t = xstrdup(a->w->proj.targets.v[i]);
+    app_set_target(a, t);
+    free(t);
+}
+
+static void pick_build_all(app *a, void *arg) { (void)arg; do_build_all(a); }
+
+static int dropdown_on(hxu_surface *s, hxu_event *e, int *hover, int targets) {
     app *a = hxu_user(s);
     if (e->phase != HXU_PHASE_TARGET) return 0;
     switch (e->type) {
-    case HXU_EV_ENTER: a->cfg_hover = 1; hxu_invalidate(s); return 1;
-    case HXU_EV_LEAVE: a->cfg_hover = 0; hxu_invalidate(s); return 1;
+    case HXU_EV_ENTER: *hover = 1; hxu_invalidate(s); return 1;
+    case HXU_EV_LEAVE: *hover = 0; hxu_invalidate(s); return 1;
     case HXU_EV_POINTER_DOWN: {
-        mitem m[2];
+        const project *p = &a->w->proj;
+        int count = targets ? p->targets.n : p->nconfigs;
+        mitem *m = xmalloc(sizeof *m * (size_t)(count + 2));
         int n = 0;
-        add_cmd_item(m, &n, a, cmd_by_id("cfg_debug"));
-        add_cmd_item(m, &n, a, cmd_by_id("cfg_release"));
-        m[0].label = "debug";
-        m[1].label = "release";
+        for (int i = 0; i < count; i++) {
+            const char *name = targets ? p->targets.v[i] : p->configs[i].name;
+            int on = targets ? p->target && !strcmp(p->target, name) : !strcmp(a->w->config, name);
+            m[n++] = (mitem){ (char *)name, NULL, on, 1, 0, targets ? pick_tgt : pick_cfg, (void *)(intptr_t)i };
+        }
+        if (targets) {
+            m[n++] = (mitem){ NULL, NULL, -1, 0, 1, NULL, NULL };
+            m[n++] = (mitem){ "Build All Targets", NULL, -1, !a->w->running, 0, pick_build_all, NULL };
+        }
         hxu_rect r = hxu_layout_rect(s);
         menu_popup(a, r.x, TOOLBAR_Y + r.y + r.h + HXU_DP(2), m, n);
+        free(m);
         return 1;
     }
     }
     return 0;
+}
+
+static int cfg_on(hxu_surface *s, hxu_event *e) { app *a = hxu_user(s); return dropdown_on(s, e, &a->cfg_hover, 0); }
+static int tgt_on(hxu_surface *s, hxu_event *e) { app *a = hxu_user(s); return dropdown_on(s, e, &a->tgt_hover, 1); }
+
+/* how wide a dropdown is for the longest of its names */
+static hxu_unit dropdown_w(app *a, int targets) {
+    const project *p = &a->w->proj;
+    hxu_unit w = text_width(a->sans, a->fs, "release");
+    int count = targets ? p->targets.n : p->nconfigs;
+    for (int i = 0; i < count; i++) {
+        hxu_unit t = text_width(a->sans, a->fs, targets ? p->targets.v[i] : p->configs[i].name);
+        if (t > w) w = t;
+    }
+    if (w > HXU_DP(160)) w = HXU_DP(160);
+    return w + HXU_DP(36);
+}
+
+/* Where each tool goes; again when the dropdowns' widths change (another project, another target). */
+static void toolbar_layout(app *a) {
+    hxu_unit cw = dropdown_w(a, 0), tw = a->w->proj.targets.n ? dropdown_w(a, 1) : 0;
+    if (cw == a->laid_cfg_w && tw == a->laid_tgt_w) return;
+    a->laid_cfg_w = cw;
+    a->laid_tgt_w = tw;
+    hxu_unit x = HXU_DP(6), top = (TOOLBAR_H - BTN_H) / 2;
+    int t = 0;
+    a->nseps = 0;
+    for (int i = 0; i < NTOOLS; i++) {
+        if (!strcmp(TOOLS[i], "|")) {
+            x += HXU_DP(5);
+            a->seps[a->nseps++] = x;
+            x += HXU_DP(6);
+            continue;
+        }
+        if (!strcmp(TOOLS[i], "cfg") || !strcmp(TOOLS[i], "tgt")) {
+            int tg = TOOLS[i][0] == 't';
+            hxu_surface *d = tg ? a->tgt_btn : a->cfg_btn;
+            hxu_unit w = tg ? tw : cw;
+            hxu_set_flags(d, w ? 0 : HXU_HIDDEN, w ? HXU_HIDDEN : 0);
+            if (!w) continue;
+            x += HXU_DP(4);
+            hxu_set_anchor(d, HXU_PIN(0, 0), x, top, x + w, top + BTN_H);
+            x += w + HXU_DP(2);
+            continue;
+        }
+        hxu_set_anchor(a->tools[t++], HXU_PIN(0, 0), x, top, x + BTN_W, top + BTN_H);
+        x += BTN_W + HXU_DP(2);
+    }
+    hxu_invalidate(a->toolbar);
 }
 
 static void toolbar_draw(hxu_surface *s, hxu_canvas *c) {
@@ -676,6 +771,9 @@ static void toolbar_draw(hxu_surface *s, hxu_canvas *c) {
 
 void chrome_refresh(app *a) {
     if (!a->toolbar) return;
+    toolbar_layout(a);
+    if (a->cfg_btn) hxu_invalidate(a->cfg_btn);
+    if (a->tgt_btn) hxu_invalidate(a->tgt_btn);
     hxu_invalidate(a->toolbar);
     for (int i = 0; i < a->ntools; i++) hxu_invalidate(a->tools[i]);
     hxu_invalidate(a->menubar);
@@ -728,30 +826,26 @@ void chrome_build(app *a) {
         .anchor = { 0, 0, 65536, 0 }, .b = MENUBAR_H, .draw = menubar_draw, .on = menubar_on, .user = a });
     a->toolbar = hxu_surface_new(root, &(hxu_surface_desc){ .name = "toolbar",
         .anchor = { 0, 0, 65536, 0 }, .t = TOOLBAR_Y, .b = TOOLBAR_Y + TOOLBAR_H, .draw = toolbar_draw, .user = a });
-    hxu_unit x = HXU_DP(6), top = (TOOLBAR_H - BTN_H) / 2;
     a->ntools = 0;
-    a->nseps = 0;
     for (int i = 0; i < NTOOLS; i++) {
-        if (!strcmp(TOOLS[i], "|")) {
-            x += HXU_DP(5);
-            a->seps[a->nseps++] = x;
-            x += HXU_DP(6);
+        if (!strcmp(TOOLS[i], "|")) continue;
+        if (!strcmp(TOOLS[i], "cfg")) {
+            a->cfg_btn = hxu_surface_new(a->toolbar, &(hxu_surface_desc){ .name = "config", .anchor = HXU_PIN(0, 0),
+                .draw = cfg_draw, .on = cfg_on, .user = a });
             continue;
         }
-        if (!strcmp(TOOLS[i], "cfg")) {
-            hxu_unit w = text_width(a->sans, a->fs, "release") + HXU_DP(36);
-            x += HXU_DP(4);
-            a->cfg_btn = hxu_surface_new(a->toolbar, &(hxu_surface_desc){ .name = "config", .anchor = HXU_PIN(0, 0),
-                .l = x, .t = top, .r = x + w, .b = top + BTN_H, .draw = cfg_draw, .on = cfg_on, .user = a });
-            x += w + HXU_DP(2);
+        if (!strcmp(TOOLS[i], "tgt")) {
+            a->tgt_btn = hxu_surface_new(a->toolbar, &(hxu_surface_desc){ .name = "target", .anchor = HXU_PIN(0, 0),
+                .draw = tgt_draw, .on = tgt_on, .user = a });
             continue;
         }
         tbtn *t = &BTNS[a->ntools];
         *t = (tbtn){ a, cmd_by_id(TOOLS[i]), 0, 0 };
         a->tools[a->ntools++] = hxu_surface_new(a->toolbar, &(hxu_surface_desc){ .name = TOOLS[i], .anchor = HXU_PIN(0, 0),
-            .l = x, .t = top, .r = x + BTN_W, .b = top + BTN_H, .draw = tbtn_draw, .on = tbtn_on, .user = t });
-        x += BTN_W + HXU_DP(2);
+            .draw = tbtn_draw, .on = tbtn_on, .user = t });
     }
+    a->laid_cfg_w = a->laid_tgt_w = -1;
+    toolbar_layout(a);
     a->scrim = hxu_surface_new(root, &(hxu_surface_desc){ .name = "menus", .anchor = HXU_STRETCH,
         .flags = HXU_HIDDEN, .on = scrim_on, .user = a });
     a->menu_pop = hxu_surface_new(a->scrim, &(hxu_surface_desc){ .name = "menu", .anchor = HXU_PIN(0, 0),

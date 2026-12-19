@@ -85,8 +85,12 @@ TEST(loads_a_project_and_classifies) {
     CHECK_STR(p.kind, "lib");
     REQUIRE(p.base.cflags.n == 2);
     CHECK_STR(p.base.cflags.v[1], "-DX=#not a comment");
-    CHECK(p.release.cflags.n == 1 && !strcmp(p.release.cflags.v[0], "-O3"));
-    CHECK(p.debug.cflags.n == 2);                               // the default, -O0 -g3
+    const flagset *rel = proj_config(&p, "release"), *dbg = proj_config(&p, "debug");
+    REQUIRE(rel && dbg);
+    CHECK(rel->cflags.n == 1 && !strcmp(rel->cflags.v[0], "-O3"));
+    CHECK(dbg->cflags.n == 2);                                  // the default, -O0 -g3
+    CHECK(!proj_config(&p, "size"));
+    CHECK(!p.target && !p.targets.n);
 
     strv s = { 0 }, t = { 0 }, x = { 0 };
     proj_scan(&p, &s, &t, &x);
@@ -119,6 +123,12 @@ TEST(bad_project_files_say_where) {
         { "[debug]\nname = x\n", ":2: only cflags" },
         { "[profile]\n", "unknown section [profile]" },
         { "just words\n", ":1: expected key = value" },
+        { "[config size]\nkind = lib\n", ":2: only cflags, cxxflags, ldflags, libs and defines go in a config" },
+        { "[target a]\nname = x\n", ":2: name is the whole project's" },
+        { "[target a b]\n", "'a b' can't name a target" },
+        { "[target a]\n[target a]\n", ":2: [target a] again" },
+        { "[target a]\ncolour = red\n", ":2: unknown key 'colour'" },   /* checked though it isn't the one loaded */
+        { "[target a]\n[target b]\ncolour = red\n", ":3: unknown key 'colour'" },
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         REQUIRE(write_file(f, bad[i][0], strlen(bad[i][0])) == 0);
@@ -130,4 +140,66 @@ TEST(bad_project_files_say_where) {
     unlink(f);
     rmdir(d);
     free(f);
+}
+
+TEST(targets_configs_and_folders) {
+    char dir[] = "/tmp/hxide-targets-XXXXXX";
+    REQUIRE(mkdtemp(dir));
+    char *app = xprintf("%s/app", dir);
+    const char *files[] = { "app/src/main.c", "app/src/pro/extra.c", "app/tests/t.c", "app/other/o.c", "common/greet.c", NULL };
+    for (int i = 0; files[i]; i++) { char *f = xprintf("%s/%s", dir, files[i]); REQUIRE(write_file(f, "", 0) == 0); free(f); }
+    char *pf = xprintf("%s/w.hxproj", app);
+    const char *text =
+        "name   = w\n"
+        "folder = src tests ../common/\n"
+        "defines = ALL\n"
+        "[config size]\n"
+        "cflags = -Os\n"
+        "defines = SMALL\n"
+        "[target basic]\n"
+        "defines = BASIC\n"
+        "exclude = src/pro/**\n"
+        "[target pro]\n"
+        "defines = PRO\n"
+        "kind = lib\n";
+    REQUIRE(write_file(pf, text, strlen(text)) == 0);
+    project p;
+    char err[512] = "";
+    REQUIRE(proj_load(app, &p, err, sizeof err) == 0);          /* the first target, by default */
+    CHECK_STR(p.target, "basic");
+    REQUIRE(p.targets.n == 2);
+    CHECK_STR(p.targets.v[1], "pro");
+    REQUIRE(p.nconfigs == 3);
+    CHECK_STR(p.configs[2].name, "size");
+    CHECK(proj_config(&p, "size")->defines.n == 1);
+    CHECK(proj_config(&p, "size")->cflags.n == 1);              /* no default for your own */
+    CHECK(p.base.defines.n == 2 && !strcmp(p.base.defines.v[1], "BASIC"));
+    CHECK_STR(p.kind, "exe");
+    REQUIRE(p.folders.n == 3);
+    CHECK_STR(p.folders.v[2], "../common");                      /* the slash dropped */
+    strv s = { 0 }, t = { 0 }, x = { 0 };
+    proj_scan(&p, &s, &t, &x);
+    CHECK(s.n == 2 && sv_has(&s, "src/main.c") && sv_has(&s, "../common/greet.c"));
+    CHECK(t.n == 1 && sv_has(&t, "tests/t.c"));
+    CHECK(x.n == 1 && sv_has(&x, "src/pro/extra.c"));           /* this target leaves it out */
+    CHECK_EQ(proj_classify(&p, "other/o.c"), FILE_OTHER);       /* not in a folder: not the project's */
+    char *od = proj_outdir(&p, "size");
+    CHECK_STR(od, "basic/size");
+    free(od);
+    sv_free(&s); sv_free(&t); sv_free(&x);
+    proj_free(&p);
+
+    REQUIRE(proj_load_target(app, "pro", &p, err, sizeof err) == 0);
+    CHECK_STR(p.target, "pro");
+    CHECK(p.base.defines.n == 2 && !strcmp(p.base.defines.v[1], "PRO"));
+    CHECK_STR(p.kind, "lib");                                   /* a single value: the target's */
+    CHECK_EQ(proj_classify(&p, "src/pro/extra.c"), FILE_SOURCE);
+    proj_free(&p);
+
+    CHECK(proj_load_target(app, "max", &p, err, sizeof err) != 0);
+    if (!strstr(err, "no target 'max' (it has basic, pro)")) hxtest__fail_str(__FILE__, __LINE__, "error text", err, "no target 'max' (it has basic, pro)");
+    free(pf); free(app);
+    char *cmd = xprintf("rm -rf %s", dir);
+    CHECK(system(cmd) == 0);
+    free(cmd);
 }

@@ -34,7 +34,7 @@ static fnode *node_new(const char *name, const char *rel, int is_dir, int depth)
 }
 
 static void scan_dir(const project *p, fnode *dir, const fnode *old) {
-    char *path = *dir->rel ? xprintf("%s/%s", p->root, dir->rel) : xstrdup(p->root);
+    char *path = dir->rel[0] == '/' ? xstrdup(dir->rel) : *dir->rel ? xprintf("%s/%s", p->root, dir->rel) : xstrdup(p->root);
     DIR *d = opendir(path);
     if (!d) { free(path); return; }
     struct dirent *e;
@@ -58,7 +58,7 @@ static void scan_dir(const project *p, fnode *dir, const fnode *old) {
     if (dir->nkids > 1) qsort(dir->kids, (size_t)dir->nkids, sizeof *dir->kids, node_cmp);
     for (int i = 0; i < dir->nkids; i++) {
         fnode *k = dir->kids[i];
-        if (!k->is_dir) { k->kind = proj_classify(p, k->rel); continue; }
+        if (!k->is_dir) { k->kind = proj_classify(p, k->rel); k->listed = proj_in_folders(p, k->rel); continue; }
         const fnode *was = old ? ftree_find((fnode *)old, k->rel) : NULL;
         k->expanded = was && was->expanded;
         scan_dir(p, k, old);
@@ -69,6 +69,17 @@ fnode *ftree_scan(const project *p, const fnode *old) {
     fnode *root = node_new("", "", 1, -1);
     root->expanded = 1;
     scan_dir(p, root, old);
+    for (int i = 0; i < p->folders.n; i++) {          /* folder = ../common: its own top-level folder */
+        const char *f = p->folders.v[i];
+        if (f[0] != '/' && !starts_with(f, "../") && strcmp(f, "..")) continue;
+        fnode *g = node_new(f, f, 1, 0);
+        g->ext_folder = 1;
+        const fnode *was = old ? ftree_find((fnode *)old, f) : NULL;
+        g->expanded = was ? was->expanded : 1;
+        scan_dir(p, g, old);
+        root->kids = xrealloc(root->kids, sizeof *root->kids * (size_t)(root->nkids + 1));
+        root->kids[root->nkids++] = g;
+    }
     if (p->extern_src.n) {                           /* source = files from outside the folder */
         fnode *g = node_new("outside the folder", "\x01outside", 1, 0);
         g->outside = 1;
@@ -96,8 +107,8 @@ int is_header_file(const char *rel) {
 
 static int in_project(const fnode *n) {
     if (n->outside) return 1;
-    if (!n->is_dir) return n->kind != FILE_OTHER || is_header_file(n->rel) || ends_with(n->rel, ".hxproj") ||
-                           !strcmp(n->name, "Cargo.toml");
+    if (!n->is_dir) return n->kind != FILE_OTHER || (is_header_file(n->rel) && n->listed) ||
+                           (!strchr(n->rel, '/') && (ends_with(n->rel, ".hxproj") || !strcmp(n->name, "Cargo.toml")));
     for (int i = 0; i < n->nkids; i++) if (in_project(n->kids[i])) return 1;
     return 0;
 }
@@ -125,7 +136,7 @@ void ftree_free(fnode *n) {
 }
 
 void ftree_classify(fnode *n, const project *p) {
-    if (!n->is_dir && !n->outside) n->kind = proj_classify(p, n->rel);
+    if (!n->is_dir && !n->outside) { n->kind = proj_classify(p, n->rel); n->listed = proj_in_folders(p, n->rel); }
     for (int i = 0; i < n->nkids; i++) ftree_classify(n->kids[i], p);
 }
 
@@ -203,11 +214,33 @@ static int write_lines(const char *file, const strv *lines) {
 }
 
 static int reload(project *p, char *err, size_t nerr) {
-    char *file = xstrdup(p->file);
+    char *file = xstrdup(p->file), *target = p->target ? xstrdup(p->target) : NULL;
     proj_free(p);
-    int rc = proj_load(file, p, err, nerr);
-    free(file);
+    int rc = proj_load_target(file, target, p, err, nerr);
+    free(file); free(target);
     return rc;
+}
+
+/* the lines of the section a change goes in: the loaded target's, else the top one */
+static void section_lines(const strv *lines, const char *target, int *from, int *to) {
+    *from = 0;
+    *to = lines->n;
+    int in = !target;
+    for (int i = 0; i < lines->n; i++) {
+        const char *s = lines->v[i];
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s != '[') continue;
+        if (in) { *to = i; return; }
+        const char *t = s + 1;
+        while (*t == ' ') t++;
+        if (strncmp(t, "target", 6)) continue;
+        t += 6;
+        while (*t == ' ' || *t == '\t') t++;
+        size_t n = strlen(target);
+        const char *e = t + n;
+        while (*e == ' ' || *e == '\t') e++;
+        if (!strncmp(t, target, n) && *e == ']') { in = 1; *from = i + 1; }
+    }
 }
 
 int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_t nerr) {
@@ -221,26 +254,24 @@ int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_
     }
     free(text);
 
-    /* drop the lines that say the opposite about exactly this file */
+    /* drop the lines that say the opposite about exactly this file (with targets: in the loaded one's section) */
+    int from, to;
+    section_lines(&lines, p->target, &from, &to);
     char *opposite = exclude ? xprintf("!%s", rel) : xstrdup(rel);
-    for (int i = 0; i < lines.n; i++) {
+    for (int i = from; i < to; i++) {
         char *v = line_value(lines.v[i], "exclude");
         int drop = v && (!strcmp(v, opposite) || (v[0] != '!' && v[0] == '/' && !exclude && !strcmp(v + 1, rel)));
         free(v);
-        if (drop) { free(lines.v[i]); memmove(&lines.v[i], &lines.v[i + 1], sizeof *lines.v * (size_t)(lines.n - i - 1)); lines.n--; i--; }
+        if (drop) { free(lines.v[i]); memmove(&lines.v[i], &lines.v[i + 1], sizeof *lines.v * (size_t)(lines.n - i - 1)); lines.n--; i--; to--; }
     }
     free(opposite);
     char *file = xstrdup(p->file);
     int rc = write_lines(file, &lines);
     if (!rc) rc = reload(p, err, nerr);
     if (!rc && (proj_classify(p, rel) == FILE_EXCLUDED) != exclude) {   /* patterns still disagree: say it outright */
-        int at = lines.n;                             /* the end of the top section */
-        for (int i = 0; i < lines.n; i++) {
-            const char *s = lines.v[i];
-            while (*s == ' ' || *s == '\t') s++;
-            if (*s == '[') { at = i; break; }
-        }
-        while (at > 0 && !*lines.v[at - 1]) at--;     /* before the blank lines above a section */
+        section_lines(&lines, p->target, &from, &to);
+        int at = to;                                  /* the end of the section */
+        while (at > from && !*lines.v[at - 1]) at--;  /* before the blank lines above the next */
         char *add = xprintf(exclude ? "exclude = %s" : "exclude = !%s", rel);
         sv_push_own(&lines, add);                     /* grow, then move it into place */
         memmove(&lines.v[at + 1], &lines.v[at], sizeof *lines.v * (size_t)(lines.n - 1 - at));

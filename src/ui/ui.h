@@ -155,7 +155,8 @@ typedef struct ws {
     int         out_cols;                      /* the longest line, in characters */
 
     /* the running build or test */
-    const char *config;                        /* "debug" or "release" */
+    char        config[64];                    /* debug, release or one of the project's own */
+    int         all_targets;                   /* the next build is of every target */
     pid_t       pid;
     int         out_fd;                        /* the child's output, read by `reader` */
     char       *running;                       /* "build", "test", "clean"; NULL when idle */
@@ -183,6 +184,9 @@ typedef struct app {
     hxu_surface *toolbar, *menubar, *ptabs, *status, *vsplit, *hsplit, *dsplit;
     hxu_surface *tree_pane, *tree_body, *code_pane, *code_body, *out_pane, *out_body;
     /* the menu bar, toolbar, menus and tooltips (chrome.c) */
+    hxu_surface *tgt_btn;                      /* the target (variant) dropdown: shown when there are targets */
+    int         tgt_hover;
+    hxu_unit    laid_cfg_w, laid_tgt_w;        /* the dropdowns' widths when the toolbar was laid out */
     hxu_surface *cfg_btn, *scrim, *menu_pop, *tip, *menu_prev_focus, *tip_for;
     hxu_surface *tools[32];
     int         ntools, nseps, cfg_hover, bar_hover;
@@ -265,7 +269,9 @@ void app_run(app *a, const char *cmd);                  /* build, test or clean 
 void app_stop(app *a);
 void app_status(app *a, int kind, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 void app_toggle_exclude(app *a, const char *rel);
-void app_set_config(app *a, const char *cfg);           /* "debug" or "release" */
+void app_set_config(app *a, const char *cfg);           /* one of the project's configs */
+void app_set_target(app *a, const char *target);        /* load the project as that target (variant) */
+const char *app_cfg_label(app *a);                      /* "debug", or "pro/debug" with targets */
 void app_quit(app *a);                                  /* warns once if files aren't saved */
 
 /* chrome.c */

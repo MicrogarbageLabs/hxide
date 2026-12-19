@@ -84,7 +84,7 @@ ws *ws_open(app *a, const char *path, char *err, size_t nerr) {
     if (proj_load(path, &w->proj, err, nerr)) { free(w); return NULL; }
     ws *dup = ws_find(a, w->proj.file);
     if (dup) { proj_free(&w->proj); free(w); return dup; }
-    w->config = "debug";
+    snprintf(w->config, sizeof w->config, "debug");
     w->out_follow = 1;
     pthread_mutex_init(&w->mtx, NULL);
     a->projs = xrealloc(a->projs, sizeof *a->projs * (size_t)(a->nprojs + 1));
