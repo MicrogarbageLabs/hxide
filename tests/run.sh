@@ -208,6 +208,42 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null; then
 else
     echo "run.sh: no MinGW-w64, so the example's Windows build is skipped"
 fi
+
+# ---- Keil µVision: one target per variant, and a second export keeps what µVision set ------------
+sed -i 's/^#define BAND 3.0 /#define BAND 0.3 /' src/thermo.c
+out=$("$HX" keil release 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^wrote .*thermostat.uvprojx: basic, pro, pro-windows (release.s flags)"' "keil writes a .uvprojx with every target: $out"
+check 'echo "$out" | grep -q "^note: libs = m dl pthread gdi32 user32 aren.t exported"' "keil says what it left out, once: $out"
+kx() { python3 -c "
+import sys, xml.dom.minidom as m
+d = m.parse('thermostat.uvprojx')
+for t in d.getElementsByTagName('Target'):
+    v = lambda n, e=t: ''.join(c.data for c in e.getElementsByTagName(n)[0].childNodes)
+    c = t.getElementsByTagName('Cads')[0]
+    print(v('TargetName'), v('Device'), v('Define', c), v('IncludePath', c), v('MiscControls', c), sep='|')
+    for g in t.getElementsByTagName('Group'):
+        print('  ' + v('GroupName', g), *[v('FilePath', f) for f in g.getElementsByTagName('File')])
+for i in d.getElementsByTagName('targetInfo'): print('rte', i.getAttribute('name'))
+"; }
+out=$(kx 2>&1); check 'echo "$out" | grep -q "^pro|.*|THERMO_PRO, NDEBUG|.\\\\src;.\\\\lib\\\\hxui\\\\include;.\\\\lib\\\\hxci\\\\include|-Wall -Wextra -O2 -std=c17$"' "a target's defines, include paths and flags, in µVision's fields: $out"
+check 'echo "$out" | grep -A2 "^pro-windows" | grep -q "plat_win32.c" && ! echo "$out" | grep -A2 "^pro-windows" | grep -q "plat_x11.c" && ! echo "$out" | grep -q tests'"'"'\\\\'"'" "each target has its own files, and no tests: $out"
+# what µVision would do: pick a device for basic, add RTE components, a target of its own; Windows line ends
+python3 - <<'EOF'
+s = open('thermostat.uvprojx').read()
+s = s.replace('<Device></Device>', '<Device>STM32F407VGTx</Device>', 1)
+s = s.replace('        <Group>\n          <GroupName>lib', '        <Group>\n          <GroupName>::CMSIS</GroupName>\n        </Group>\n        <Group>\n          <GroupName>lib', 1)
+s = s.replace('  </Targets>\n', '  </Targets>\n\n  <RTE>\n    <components>\n      <component Cclass="CMSIS" Cgroup="CORE">\n        <targetInfos>\n          <targetInfo name="basic"/>\n        </targetInfos>\n      </component>\n    </components>\n  </RTE>\n')
+a = s.index('    <Target>'); b = s.index('    </Target>\n') + len('    </Target>\n')
+s = s[:b] + s[a:b].replace('<TargetName>basic<', '<TargetName>bench<') + s[b:]
+open('thermostat.uvprojx', 'w', newline='\r\n').write(s)
+EOF
+printf '\n[target eco]\ndefines = THERMO_BASIC ECO_MODE\nexclude = !lib/hxui/src/plat_x11.c\n' >> thermostat.hxproj
+out=$("$HX" keil 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^updated .*: basic, pro, pro-windows, eco (debug.s flags)" && echo "$out" | grep -q "^added target eco" && echo "$out" | grep -q "^note: kept µVision.s target .bench."' "keil updates the file, adds the new target and keeps µVision's own: $out"
+out=$(kx 2>&1); check 'echo "$out" | grep -q "^eco|STM32F407VGTx|THERMO_BASIC, ECO_MODE|" && echo "$out" | grep -q "^rte eco"' "a new target copies the device and RTE components of the first with a device: $out"
+check 'echo "$out" | grep -q "^basic|STM32F407VGTx|THERMO_BASIC|.*-O0 -g3" && [ "$(echo "$out" | grep -c "^  ::CMSIS")" = 5 ] && echo "$out" | grep -q "^bench|"' "the device, the RTE group and µVision's target survive: $out"
+check 'echo "$out" | grep -q "^pro-windows|STM32F407VGTx|THERMO_PRO|" && echo "$out" | grep -q "^rte pro-windows"' "a target with no device yet takes the first one's: $out"
+cr=$(printf '\r'); check '[ "$(grep -c "$cr\$" thermostat.uvprojx)" -eq "$(wc -l < thermostat.uvprojx)" ]' "Windows line ends stay Windows line ends"
+cp thermostat.uvprojx keil1; "$HX" keil >/dev/null 2>&1; check 'cmp -s keil1 thermostat.uvprojx' "exporting again with nothing changed changes nothing"
+out=$("$HX" keil -o keil/thermo.uvprojx 2>&1); check '[ $? -eq 0 ] && grep -q "<FilePath>..\\\\src\\\\thermo.c</FilePath>" keil/thermo.uvprojx' "-o elsewhere: paths relative to it: $out"
 cd "$C_DIR"
 
 # ---- no compiler -----------------------------------------------------------------------

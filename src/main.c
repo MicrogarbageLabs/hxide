@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700
 #include "build.h"
 #include "cargo.h"
+#include "keil.h"
 #include "proj.h"
 #include "test.h"
 #include "ui/ui.h"
@@ -25,6 +26,8 @@ static const char *USAGE =
     "  files                                 list the sources: src, test or excluded\n"
     "  targets                               list the project's targets (variants) and configs\n"
     "  init [NAME]                           write NAME.hxproj here\n"
+    "  keil [CONFIG] [-o FILE]               write (or update) NAME.uvprojx for Keil µVision 5:\n"
+    "                                        one µVision target per target, with CONFIG's flags\n"
     "\n"
     "CONFIG is debug (the default), release, or a [config NAME] of the project's.\n"
     "With targets, -t TARGET picks one (default: the first) and --all-targets does each in turn;\n"
@@ -167,7 +170,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "init")) return cmd_init(argc - i, argv + i);
 
     build_opts o = { "debug", 0, 0, 0 };
-    const char *filter = NULL, *junit = NULL, *target = NULL;
+    const char *filter = NULL, *junit = NULL, *target = NULL, *out = NULL;
     int config_given = 0, all_targets = 0;
     for (; i < argc; i++) {
         const char *a = argv[i];
@@ -178,25 +181,41 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--all-targets")) all_targets = 1;
         else if (!strcmp(a, "--filter") && i + 1 < argc) filter = argv[++i];
         else if (!strcmp(a, "--junit") && i + 1 < argc) junit = argv[++i];
+        else if (!strcmp(a, "-o") && i + 1 < argc) out = argv[++i];
         else if (a[0] != '-' && !config_given) { o.config = a; config_given = 1; }
         else { fprintf(stderr, "hxide: unknown option '%s'\n", a); return usage(); }
     }
 
     /* --junit is relative to where we were run from, not the project root */
-    char *junit_abs = NULL;
-    if (junit && junit[0] != '/') {
-        char cwd[4096];
-        if (getcwd(cwd, sizeof cwd)) junit_abs = xprintf("%s/%s", cwd, junit);
+    char *junit_abs = NULL, *out_abs = NULL, cwd[4096];
+    if (getcwd(cwd, sizeof cwd)) {
+        if (junit && junit[0] != '/') junit_abs = xprintf("%s/%s", cwd, junit);
+        if (out && out[0] != '/') out_abs = xprintf("%s/%s", cwd, out);
     }
 
     project p;
     char err[1024];
-    if (proj_load_target(proj_path, target, &p, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); free(junit_abs); return 2; }
+    if (proj_load_target(proj_path, target, &p, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); free(junit_abs); free(out_abs); return 2; }
     if (chdir(p.root)) { perror(p.root); return 2; }
 
     int rc = 0;
     if (p.cargo) {
         rc = cargo_cmd(&p, cmd, &o, config_given, filter, junit_abs ? junit_abs : junit);
+    } else if (!strcmp(cmd, "keil")) {
+        keil_result kr;
+        if (keil_export(p.file, o.config, out_abs ? out_abs : out, &kr, err, sizeof err)) {
+            fprintf(stderr, "hxide: %s\n", err);
+            rc = 2;
+        } else {
+            size_t nr = strlen(p.root);                   /* inside the project: as a path from its root */
+            const char *shown = !strncmp(kr.file, p.root, nr) && kr.file[nr] == '/' ? kr.file + nr + 1 : kr.file;
+            printf("%s %s: ", kr.created ? "wrote" : "updated", shown);
+            for (int k = 0; k < kr.targets.n; k++) printf("%s%s", k ? ", " : "", kr.targets.v[k]);
+            printf(" (%s's flags)\n", o.config);
+            for (int k = 0; k < kr.added.n; k++) printf("added target %s, its device and settings copied from the first\n", kr.added.v[k]);
+            for (int k = 0; k < kr.notes.n; k++) printf("note: %s\n", kr.notes.v[k]);
+            keil_result_free(&kr);
+        }
     } else if (!strcmp(cmd, "targets")) {
         for (int k = 0; k < p.targets.n; k++) printf("target   %s%s\n", p.targets.v[k], k ? "" : "  (the default)");
         for (int k = 0; k < p.nconfigs; k++) printf("config   %s\n", p.configs[k].name);
@@ -219,7 +238,7 @@ int main(int argc, char **argv) {
     } else {
         rc = one(&p, cmd, &o, config_given, filter, junit_abs ? junit_abs : junit);
     }
-    free(junit_abs);
+    free(junit_abs); free(out_abs);
     proj_free(&p);
     return rc ? (rc == 2 ? 2 : 1) : 0;
 }

@@ -19,6 +19,7 @@ The tutorial covers these steps:
 6. Debug it.
 7. Make a variant of your own.
 8. Start a project of your own from a plain folder.
+9. Hand it to Keil µVision.
 
 ## What's here
 
@@ -234,6 +235,27 @@ When a folder has no project file, Open Project offers to make one:
 2. Press Enter again. It writes `<folder>.hxproj`, which builds every C and C++ file in the folder, and opens it.
 
 `hxide init` in the folder does the same from the command line. Then edit the file to add `folder =`, targets and configurations as above.
+
+## 9. Hand it to Keil µVision
+
+If your firmware is built with Keil MDK, hxide can write the µVision project for you, one µVision target per variant:
+
+```sh
+hxide keil release
+```
+
+Or use **Build > Export Keil µVision Project** in the window, which takes the configuration picked in the toolbar. This writes `thermostat.uvprojx`, with the targets `basic`, `pro` and `pro-windows`. Each target lists its own files, in a group per folder: `pro-windows` has `plat_win32.c` and the others have `plat_x11.c`. Each target's defines, include folders and flags are in **Options for Target > C/C++ (AC6)**.
+
+The thermostat itself is a desktop program, so µVision can't build it for a microcontroller. The export shows what your own firmware project would get.
+
+What it says at the end matters. Here the libraries (`m dl pthread gdi32 user32`) and `pro-windows`'s `-static` aren't exported, because µVision links its own C library.
+
+Then, in µVision:
+1. Open `thermostat.uvprojx`.
+2. Pick the device for one target (Options for Target > Device), and save.
+3. Run `hxide keil release` again. Every target now has that device, and RTE components you added to the first target are shared with the rest.
+
+Export again whenever you add a file, a define or a variant (the `eco` one from step 7, say). hxide only rewrites the file lists and the C/C++ fields, so your device, debugger, flash and linker settings stay.
 
 ## Updating the libraries
 

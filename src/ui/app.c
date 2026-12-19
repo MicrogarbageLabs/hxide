@@ -321,6 +321,14 @@ static void drain_in(app *a) {
         if (tb) snprintf(blocked, sizeof blocked, ", %d blocked", tb);
         app_status(a, DIAG_ERROR, "%s %s: %d failed%s%s, %d passed", what, app_cfg_label(a), tf + tc, tc ? " or crashed" : "", blocked, tp);
     }
+    else if (status == 0 && !strcmp(what, "keil")) {        /* "wrote /x/y.uvprojx: a, b (debug's flags)" */
+        const char *said = NULL;
+        for (int i = 0; i < a->w->nout && !said; i++)
+            if (starts_with(a->w->out[i].text, "wrote ") || starts_with(a->w->out[i].text, "updated ")) said = a->w->out[i].text;
+        const char *slash = said ? strrchr(said, '/') : NULL;
+        if (said && slash) app_status(a, DIAG_OK, "%.*s %s", (int)strcspn(said, " "), said, slash + 1);
+        else app_status(a, DIAG_OK, "keil: done");
+    }
     else if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, app_cfg_label(a), warnings ? " (with warnings)" : "");
     else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, app_cfg_label(a));
     else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, app_cfg_label(a), errors, errors == 1 ? "" : "s");
