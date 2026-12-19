@@ -143,11 +143,11 @@ TEST(bad_project_files_say_where) {
 }
 
 TEST(targets_configs_and_folders) {
-    char dir[] = "/tmp/hxide-targets-XXXXXX";
-    REQUIRE(mkdtemp(dir));
-    char *app = xprintf("%s/app", dir);
+    char tdir[] = "/tmp/hxide-targets-XXXXXX";
+    REQUIRE(mkdtemp(tdir));
+    char *app = xprintf("%s/app", tdir);
     const char *files[] = { "app/src/main.c", "app/src/pro/extra.c", "app/tests/t.c", "app/other/o.c", "common/greet.c", NULL };
-    for (int i = 0; files[i]; i++) { char *f = xprintf("%s/%s", dir, files[i]); REQUIRE(write_file(f, "", 0) == 0); free(f); }
+    for (int i = 0; files[i]; i++) { char *f = xprintf("%s/%s", tdir, files[i]); REQUIRE(write_file(f, "", 0) == 0); free(f); }
     char *pf = xprintf("%s/w.hxproj", app);
     const char *text =
         "name   = w\n"
@@ -199,7 +199,7 @@ TEST(targets_configs_and_folders) {
     CHECK(proj_load_target(app, "max", &p, err, sizeof err) != 0);
     if (!strstr(err, "no target 'max' (it has basic, pro)")) hxtest__fail_str(__FILE__, __LINE__, "error text", err, "no target 'max' (it has basic, pro)");
     free(pf); free(app);
-    char *cmd = xprintf("rm -rf %s", dir);
+    char *cmd = xprintf("rm -rf %s", tdir);
     CHECK(system(cmd) == 0);
     free(cmd);
 }

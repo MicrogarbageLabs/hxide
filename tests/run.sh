@@ -2,6 +2,7 @@
 # run.sh HXIDE -- builds throwaway projects with hxide and checks what it does.
 # Uses clang if it's installed, else gcc (HXIDE_CC / HXIDE_CXX override).
 set -u
+REPO=$(cd "$(dirname "$0")/.." && pwd)
 HX=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 if [ -z "${HXIDE_CC:-}" ]; then
     if command -v clang >/dev/null; then HXIDE_CC=clang; HXIDE_CXX=clang++; else HXIDE_CC=gcc; HXIDE_CXX=g++; fi
@@ -163,6 +164,38 @@ out=$("$HX" build fast 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "no c
 "$HX" clean -t pro >/dev/null 2>&1
 check '[ ! -d dist/pro ] && [ -x dist/basic/debug/w ]' "clean -t takes one target's away"
 cd "$C_DIR"
+
+# ---- tests written with hxci's hxtests.h ---------------------------------------------
+HXCI_INC=${HXCI_INCLUDE:-$(ls -d "$REPO"/examples/*/lib/hxci/include 2>/dev/null | head -1)}
+if [ -n "$HXCI_INC" ] && [ -f "$HXCI_INC/hxtests.h" ]; then
+    H=$T/hxci; mkdir -p $H/src $H/tests && cd $H
+    printf 'name = calc\nincdir = src %s\n' "$HXCI_INC" > calc.hxproj
+    printf 'int add(int a, int b) { return a + b; }\n' > src/calc.c
+    printf 'int add(int, int);\nint main(void) { return add(1, 1) - 2; }\n' > src/main.c
+    cat > tests/calc_test.c <<'EOT'
+#define HXTESTS_IMPLEMENTATION
+#include "hxtests.h"
+#include <stdio.h>
+int add(int, int);
+HXTEST(writes, .outputs = 1) { char p[1024]; snprintf(p, sizeof p, "%s/n", hxtests_dir()); FILE *f = fopen(p, "w"); HXREQUIRE(f); fputs("5", f); fclose(f); }
+HXTEST(reads, .deps = { "writes" }) { char p[1024], s[4] = ""; snprintf(p, sizeof p, "%s/n", hxtests_dep_dir("writes")); FILE *f = fopen(p, "r"); HXREQUIRE(f); fgets(s, 4, f); fclose(f); HXCHECK_EQ_STR(s, "5"); }
+HXTEST(wrong) { HXCHECK_EQ_INT(add(2, 2), 5); }
+HXTEST(after, .deps = { "wrong" }) { HXCHECK(1); }
+HXTEST(slow, .timeout_ms = 200) { for (;;) {} }
+HXTESTS_MAIN()
+EOT
+    out=$("$HX" test --junit hx.xml 2>&1); rc=$?
+    check '[ $rc -eq 1 ] && [ -x build/debug/run_tests_calc ]' "hxtests.h tests build into run_tests_NAME and fail (got $rc): $out"
+    check 'echo "$out" | grep -q "2 passed, 1 failed, 1 crashed, 0 skipped, 1 blocked"' "counts, with blocked: $out"
+    check 'echo "$out" | grep -q "^PASS    calc/reads" && echo "$out" | grep -q "^BLOCKED calc/after (calc/wrong didn.t pass)"' "a dependency's output is read, and a failed one blocks: $out"
+    check 'echo "$out" | grep -q "^        tests/calc_test.c:7: check failed: add(2, 2) == 5 \[4 vs 5\]"' "where the assert failed: $out"
+    check 'echo "$out" | grep -q "^TIMEOUT calc/slow"' "its own timeout: $out"
+    check 'grep -q "<skipped message=\"calc/wrong didn.t pass\"/>" hx.xml' "JUnit: blocked is skipped"
+    out=$("$HX" test --filter reads 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "2 passed, 0 failed"' "a filter brings what it needs: $out"
+    cd "$C_DIR"
+else
+    echo "run.sh: no hxtests.h (set HXCI_INCLUDE), so the hxci checks are skipped"
+fi
 
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"

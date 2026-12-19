@@ -118,6 +118,14 @@ TEST(diagnostics) {
     CHECK_EQ(d.kind, DIAG_ERROR); CHECK_STR(d.file, "/tmp/p/src/main.c"); CHECK_EQ(d.line, 3);
     CHECK_EQ(diag_parse("clang: error: linker command failed with exit code 1").kind, DIAG_ERROR);
     CHECK_EQ(diag_parse("1 warning generated.").kind, DIAG_NONE);
+    /* hxci's tests: an assert under its test, and what a failure blocked */
+    d = diag_parse("        tests/net.c:11: check failed: echo(42) == 42 [41 vs 42]");
+    CHECK_EQ(d.kind, DIAG_FAIL); CHECK_STR(d.file, "tests/net.c"); CHECK_EQ(d.line, 11);
+    CHECK_EQ(diag_parse("  net/crashes (tests/net.c:41): killed by signal 11 (Segmentation fault)").kind, DIAG_FAIL);
+    CHECK_EQ(diag_parse("BLOCKED net/after (net/init didn't pass)").kind, DIAG_WARNING);
+    CHECK_EQ(diag_parse("TIMEOUT net/hangs (300.0 ms): killed after 300 ms, its timeout").kind, DIAG_ERROR);
+    CHECK_EQ(diag_parse("3 passed, 0 failed, 0 crashed, 0 skipped, 0 blocked").kind, DIAG_OK);
+    CHECK(diag_parse("3 passed, 0 failed, 0 crashed, 0 skipped, 2 blocked").kind != DIAG_OK);
 }
 
 TEST(text_lines_and_tabs) {

@@ -146,11 +146,12 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
         else if (!r.test_binary) { printf("no tests (files under tests/ or test/, or set test = in the project)\n"); }
         else {
             test_report t;
-            rc = run_tests(r.test_binary, dir, filter, &t);
-            if (rc >= 0 && (t.fail || t.crash)) {
-                printf("\nfailed:\n");
+            rc = r.hxci ? run_hxtests(r.test_binary, dir, filter, &t) : run_tests(r.test_binary, dir, filter, &t);
+            for (int pass = 0; rc >= 0 && pass < 2; pass++) {   /* the failures, then what they blocked */
+                if (pass ? !t.blocked : !(t.fail || t.crash)) continue;
+                printf(pass ? "\nblocked (a test they need didn't pass):\n" : "\nfailed:\n");
                 for (int k = 0; k < t.n; k++)
-                    if (!strcmp(t.v[k].status, "fail") || !strcmp(t.v[k].status, "crash"))
+                    if (pass ? !strcmp(t.v[k].status, "blocked") : !strcmp(t.v[k].status, "fail") || !strcmp(t.v[k].status, "crash"))
                         printf("  %s (%s:%d): %s\n", t.v[k].name, t.v[k].file, t.v[k].line, t.v[k].message);
             }
             if (rc >= 0 && junit) {

@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
 #include "build.h"
+#include "test.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -386,7 +387,10 @@ int build(const project *p, const build_opts *o, build_result *r) {
     for (int i = 0; i < srcs.n; i++) plan_compile(&J, p, cfg, dir, srcs.v[i], 0);
     int nmain = J.n;
     char *runner = NULL;
-    if (o->tests && tests.n) {
+    int hxci = o->tests && tests_use_hxci(&tests);         /* hxci's hxtests.h: the tests bring their own main */
+    if (o->tests && tests.n && hxci) {
+        for (int i = 0; i < tests.n; i++) plan_compile(&J, p, cfg, dir, tests.v[i], 1);
+    } else if (o->tests && tests.n) {
         if (!hxtest_include_dir()) {
             fprintf(stderr, "hxide: can't find hxtest.h (set HXIDE_INCLUDE to its directory)\n");
             jobs_free(&J); sv_free(&srcs); sv_free(&tests); free(dir);
@@ -427,7 +431,8 @@ int build(const project *p, const build_opts *o, build_result *r) {
             sv_push(&objs, J.v[i].obj);
             tcxx |= J.v[i].cxx;
         }
-        r->test_binary = xprintf("build/%s/%s-tests", dir, p->name);
+        r->hxci = hxci;                                    /* hxci finds run_tests_*, and names the suite from it */
+        r->test_binary = hxci ? xprintf("build/%s/run_tests_%s", dir, p->name) : xprintf("build/%s/%s-tests", dir, p->name);
         int linked = 0;
         if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
         r->linked |= linked;

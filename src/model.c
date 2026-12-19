@@ -317,16 +317,19 @@ diag diag_parse(const char *line) {
         d.line = (int)strtol(colon + 1, &e, 10);
         if (*e == ':' && isdigit((unsigned char)e[1])) d.col = (int)strtol(e + 1, &e, 10);
         const char *rest = e;                          /* after file:line[:col] */
-        if (starts_with(line, "FAIL") || starts_with(line, "CRASH") || strstr(rest, " failed")) d.kind = DIAG_FAIL;
+        if (starts_with(line, "FAIL") || starts_with(line, "CRASH") || starts_with(line, "TIMEOUT") || strstr(rest, " failed") ||
+            strstr(rest, " killed ") || strstr(rest, " timed out")) d.kind = DIAG_FAIL;   /* crashes and hangs too */
         else if (strstr(rest, "error") || strstr(rest, "undefined reference") || strstr(rest, "multiple definition"))
             d.kind = DIAG_ERROR;                       /* the linker's too */
         else if (strstr(rest, "warning")) d.kind = DIAG_WARNING;
         else d.kind = DIAG_NOTE;                       /* notes, "In file included from ..." */
         return d;
     }
-    if (starts_with(line, "PASS ") || strstr(line, " 0 failed, 0 crashed") || strstr(line, " up to date"))
+    if (starts_with(line, "BLOCKED ")) d.kind = DIAG_WARNING;   /* hxci: a dependency failed, so it didn't run */
+    else if (starts_with(line, "PASS ") || strstr(line, " up to date") ||
+             (strstr(line, " 0 failed, 0 crashed") && (!strstr(line, "blocked") || strstr(line, " 0 blocked"))))
         d.kind = DIAG_OK;
-    else if (starts_with(line, "FAIL") || starts_with(line, "CRASH") || starts_with(line, "hxide:") || strstr(line, "FAILED") ||
+    else if (starts_with(line, "FAIL") || starts_with(line, "CRASH") || starts_with(line, "TIMEOUT") || starts_with(line, "hxide:") || strstr(line, "FAILED") ||
              starts_with(line, "error:") || strstr(line, " error:") || strstr(line, "undefined reference"))
         d.kind = DIAG_ERROR;
     else if (starts_with(line, "warning:") || strstr(line, " warning:"))

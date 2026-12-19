@@ -312,11 +312,14 @@ static void drain_in(app *a) {
         warnings += warn;
     }
     const char *what = a->w->running;
-    int tp = -1, tf = 0, tc = 0, ts = 0;                /* a test run's own count says it best */
+    int tp = -1, tf = 0, tc = 0, ts = 0, tb = 0;        /* a test run's own count says it best (hxci's adds blocked) */
     for (int i = a->w->nout - 1; i >= 0 && tp < 0; i--)
-        if (sscanf(a->w->out[i].text, "%d passed, %d failed, %d crashed, %d skipped", &tp, &tf, &tc, &ts) != 4) tp = -1;
-    if (tp >= 0 && status > 0 && status < 128 && (tf || tc))
-        app_status(a, DIAG_ERROR, "%s %s: %d failed%s, %d passed", what, app_cfg_label(a), tf + tc, tc ? " or crashed" : "", tp);
+        if (sscanf(a->w->out[i].text, "%d passed, %d failed, %d crashed, %d skipped, %d blocked", &tp, &tf, &tc, &ts, &tb) < 4) tp = -1;
+    if (tp >= 0 && status > 0 && status < 128 && (tf || tc || tb)) {
+        char blocked[48] = "";
+        if (tb) snprintf(blocked, sizeof blocked, ", %d blocked", tb);
+        app_status(a, DIAG_ERROR, "%s %s: %d failed%s%s, %d passed", what, app_cfg_label(a), tf + tc, tc ? " or crashed" : "", blocked, tp);
+    }
     else if (status == 0) app_status(a, warnings ? DIAG_WARNING : DIAG_OK, "%s %s: done%s", what, app_cfg_label(a), warnings ? " (with warnings)" : "");
     else if (status >= 128) app_status(a, DIAG_ERROR, "%s %s: stopped", what, app_cfg_label(a));
     else app_status(a, DIAG_ERROR, "%s %s: failed (%d error%s)", what, app_cfg_label(a), errors, errors == 1 ? "" : "s");

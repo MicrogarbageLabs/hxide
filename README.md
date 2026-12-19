@@ -196,6 +196,8 @@ defines = WIDGET_PRO WITH_DISPLAY
 ```
 build/obj/<config>/<source path>.o   objects, with .d (headers read), .cmd (the command) and .log (its output)
 build/<config>/<name>-tests          the test binary
+build/<config>/run_tests_<name>      ... when the tests use hxci's hxtests.h
+build/<config>/hxci/<suite>/<test>/  an hxci test's out/ folder, log.txt and events.jsonl
 build/<config>/test-results.jsonl    the last run's results
 build/compile_commands.json          for clangd and the editor
 build/cargo/                         a Rust project's cargo files (CARGO_TARGET_DIR)
@@ -227,6 +229,31 @@ TEST(adds) {
 - **Exit code:** 1 if anything failed or crashed.
 - **Running it directly:** `build/debug/NAME-tests [filter]` works on its own too.
 
+### Tests written with hxci
+
+[hxci](https://github.com/MicrogarbageLabs/hxci) is a test runner whose tests say what they depend on. When a test file includes its `hxtests.h`, `hxide test` runs those tests the way hxci does:
+
+```c
+#define HXTESTS_IMPLEMENTATION          /* in one test file */
+#include "hxtests.h"
+
+HXTEST(net_init, .outputs = 1) { HXREQUIRE(net_open(hxtests_dir()) == 0); }
+HXTEST(net_roundtrip, .deps = { "net_init" }, .timeout_ms = 5000) {
+    HXCHECK_EQ_INT(net_echo(hxtests_dep_dir("net_init"), 42), 42);
+}
+
+HXTESTS_MAIN()
+```
+
+- **What's built:** the test files bring their own `main` (`HXTESTS_MAIN()`), so hxide adds no runner. The program is `build/<config>/run_tests_<name>`, a name hxci itself finds, and its suite is the project's name. Add hxtests.h's folder to `incdir =`.
+- **Running:** the program lists its tests (`--hxci-list`). Each selected test and what it needs then runs in dependency order, alone in a process (`--hxci-run`), with its own `.timeout_ms`. A test reads what a test it depends on wrote through `hxtests_dep_dir()`.
+- **Blocked:** a test whose dependency failed, crashed or was blocked isn't run. It's printed as `BLOCKED`, says which test it waited on, and is listed apart after the failures. JUnit counts it as skipped. A dependency in another test program blocks it too; run those under hxci.
+- **Failures:** each failed assert is printed under its test with its place, from the test's events file, and the output pane opens it. The test's own output is kept in `log.txt`, and its last 20 lines are shown when it doesn't pass.
+- **A filter:** `--filter NAME` runs the tests whose id has NAME, and what they need.
+- **Exit code:** 1 if anything failed, crashed, timed out or was blocked.
+
+What hxide doesn't do of hxci's: running tests in parallel, the result cache, `--affected`, and tests across several programs. Use `hxci run` for those. Rust tests written with hxci's crate run under `cargo test` as before, without the blocked count.
+
 ## In CI
 
 ```yaml
@@ -246,8 +273,9 @@ TEST(adds) {
 | `tests/lsp_test.c` (3 tests) | the language server client against `tests/fake_lsp.py`: messages sent before `initialize` is answered wait and go after `initialized`, diagnostics, completion and definition, UTF-8 columns agreed, a clean shutdown, a server that isn't there; URIs with spaces and `#` |
 | `tests/debug_test.c` (3 tests) | a session with the real `lldb-dap` (skipped without it or clang) on a program built for the test: a breakpoint verified and hit with its arguments passed, the frames' names, lines and files, locals of the top frame and of a caller opened, a step showing the caller's `count` change through a pointer and marked, what stays open across steps, a struct seen through a pointer changing, watches evaluated in a chosen frame, the program's output and exit code. Also an adapter that isn't there, and breakpoints moving with edited lines |
 | `tests/fileops_test.c` (3 tests) | making files and folders (with the folders above them, and not twice); copying a folder whole (modes kept, links staying links), not over what's there or into itself; moving; names not taken ("x copy.c", "x copy 2.c"); the trash, in a trash of the test's own: a folder moved whole with what's in it, its `.trashinfo` with the original path (spaces escaped) and the date, a second thing of the same name getting `.2`, and refusing what isn't there, `/`, and what's already in the trash |
-| `tests/model_test.c` (7 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder, and in the loaded target's section; folders from outside the root at the top level; reading compiler, linker and test-failure lines; text lines, tabs, CRLF and binary files |
-| `tests/run.sh` (58 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; targets built one at a time and all together into their own folders, a config of your own, folders from outside the root, unknown targets and configs named, and cleaning one target; a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
+| `tests/hxci_test.c` (5 tests) | hxci's tests: a pass needing its end event, a failure placed where its first assert failed with notes kept, crashes, timeouts and harness errors; only a real `#include` of hxtests.h counting; blocked tests counted apart and in JUnit as skipped |
+| `tests/model_test.c` (7 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder, and in the loaded target's section; folders from outside the root at the top level; reading compiler, linker and test-failure lines, hxci's included; text lines, tabs, CRLF and binary files |
+| `tests/run.sh` (65 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; targets built one at a time and all together into their own folders, a config of your own, folders from outside the root, unknown targets and configs named, and cleaning one target; tests written with hxci's hxtests.h (when it's found), with a dependency's output read, a failure blocking its dependent, an assert's place, a timeout, JUnit and a filter bringing what it needs; a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
 
 ## Roadmap
 
