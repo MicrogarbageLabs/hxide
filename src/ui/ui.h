@@ -40,7 +40,7 @@ typedef struct { char *text; diag d; } out_line;
 
 /* toolbar icons (chrome.c) */
 enum { IC_NONE, IC_NEW, IC_NEW_DIR, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
-       IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT, IC_FOLDER, IC_FILE, IC_TRASH };
+       IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT, IC_FOLDER, IC_FILE, IC_TRASH, IC_OPTIONS };
 
 enum { BROWSE_OPEN, BROWSE_NEW_FILE, BROWSE_NEW_DIR, BROWSE_PROJECT };
 
@@ -347,6 +347,12 @@ doc *doc_open(app *a, const char *rel);                 /* loaded, or the one al
 void doc_close(app *a, doc *d);                         /* warns once if it isn't saved */
 int  doc_save(app *a, doc *d);                          /* 0 ok */
 int  doc_save_say(app *a, doc *d);                     /* ...and says it was saved (or the project read again) */
+/* options.c: Build Options, the project file's build settings as a form */
+void options_build(app *a);
+void options_free(app *a);
+void options_open(app *a);
+void options_close(app *a);
+int  options_is_open(app *a);
 int  docs_save_all(app *a);                             /* how many were saved; -1 if one failed */
 int  docs_modified(app *a);
 void docs_free(app *a);

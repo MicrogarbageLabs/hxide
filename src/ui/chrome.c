@@ -131,6 +131,14 @@ void icon_draw(hxu_canvas *c, int icon, hxu_rect r, hxu_color col, hxu_color bg)
         mv(6.4f, 6.4f); ln(10.4f, 10); ln(6.5f, 15); ln(1, 12.3f); hxu_path_close(P);
         fill(c, col);
         break;
+    case IC_OPTIONS:                                /* three sliders */
+        for (int i = 0; i < 3; i++) {
+            float y = 3.5f + 4.5f * (float)i, k = i == 1 ? 10.5f : i == 2 ? 7 : 5;
+            seg(c, 1.5f, y, 14.5f, y, 1.3f, col);
+            hxu_fill_ellipse(c, (hxu_rect){ X(k - 2), Y(y - 2), U(4), U(4) }, col);
+            hxu_fill_ellipse(c, (hxu_rect){ X(k - 1.1f), Y(y - 1.1f), U(2.2f), U(2.2f) }, bg);
+        }
+        break;
     case IC_TEST:                                   /* a flask */
         seg(c, 5.5f, 1.5f, 10.5f, 1.5f, 1.3f, col);
         mv(6.5f, 1.5f); ln(6.5f, 6); ln(2, 14.5f); ln(14, 14.5f); ln(9.5f, 6); ln(9.5f, 1.5f);
@@ -256,6 +264,7 @@ static int is_debug_cfg(app *a) { return !strcmp(a->w->config, "debug"); }
 static int is_release_cfg(app *a) { return !strcmp(a->w->config, "release"); }
 static int pane_shown(app *a) { return a->w->dbg_shown; }
 static int has_targets(app *a) { return a->w->proj.targets.n > 1; }
+static int not_cargo(app *a) { return !a->w->proj.cargo; }
 static int idle_targets(app *a) { return !a->w->running && a->w->proj.targets.n > 1; }
 static const char *debug_label(app *a) { return a->w->dbg.state == DBG_STOPPED ? "Continue" : "Start Debugging"; }
 
@@ -321,6 +330,7 @@ static const cmd CMDS[] = {
     { "cfg_toggle", "Next Configuration", "Ctrl+R", 0, BIND, 'r', C, do_toggle_cfg, NULL, NULL, NULL },
     { "tgt_next", "Next Target", "Ctrl+Shift+R", 0, BIND, 'r', C | S, do_next_tgt, has_targets, NULL, NULL },
     { "build_all", "Build All Targets", NULL, 0, NOBIND, 0, 0, do_build_all, idle_targets, NULL, NULL },
+    { "options", "Build Options...", "Alt+F7", IC_OPTIONS, BIND, F(7), A, options_open, not_cargo, NULL, NULL },
 
     { "debug", "Start Debugging", "F5", IC_DEBUG, BIND, F(5), 0, debug_continue_or_start, can_debug, NULL, debug_label },
     { "pause", "Pause", "F6", IC_PAUSE, BIND, F(6), 0, do_pause, prog_running, NULL, NULL },
@@ -372,7 +382,7 @@ static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 static const char *const MENUS[NBAR][32] = {
     { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "open_project", "close_project", "next_project", "prev_project", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
-    { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", NULL },
+    { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", "-", "options", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
 };
 
@@ -597,7 +607,7 @@ static int menubar_on(hxu_surface *s, hxu_event *e) {
 
 static const char *const TOOLS[] = {
     "new", "new_dir", "open", "save", "save_all", "close", "|",
-    "build", "rebuild", "clean", "test", "stop_build", "cfg", "tgt", "|",
+    "build", "rebuild", "clean", "test", "stop_build", "cfg", "tgt", "options", "|",
     "debug", "pause", "stop_debug", "over", "into", "out",
 };
 #define NTOOLS ((int)(sizeof TOOLS / sizeof TOOLS[0]))

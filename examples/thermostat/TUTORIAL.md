@@ -103,6 +103,13 @@ libs    = dl pthread
 
 Pick `pro`. In the project tree, `plat_x11.c` comes back and `plat_win32.c` stays struck through.
 
+**Build Options** (Build > Build Options, Alt+F7, or the sliders button on the toolbar) shows the same settings as a form. Across the top, pick where a setting goes:
+- **Whole project:** the top of the file, used by every target.
+- **A target:** `basic`, `pro` or `pro-windows`.
+- **A configuration:** `debug`, `release` or `small`.
+
+Each field is one key of that section. A target's empty fields hint at what the whole project already says there, and the box at the bottom shows the compile and link commands in effect. Change something and press OK. hxide writes only that key into that section, keeping the file's comments, and reads the project again.
+
 ## 4. Build and run
 
 1. Press **Ctrl+B** (or the hammer). The output pane shows each compile, and the result goes to `dist/pro/debug/thermostat`. Each variant and configuration gets its own folder, so switching variants doesn't rebuild the others.
@@ -204,7 +211,8 @@ Your products may have more variants than this, often five or so. To add one:
    ```
 
 3. Save it. hxide reads the project again straight away, and `eco` appears in the target dropdown.
-4. Use `#ifdef ECO_MODE` in the code for what differs.
+4. Open Build Options (Alt+F7) and pick `eco` to give it flags of its own. For example, `-Os` under C and C++ flags.
+5. Use `#ifdef ECO_MODE` in the code for what differs.
 
 Other things you can put in a section:
 - **More folders:** `folder = ../common` in the top section adds a folder from outside the project. It shows at the top of the project tree under its own path.

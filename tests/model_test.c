@@ -208,3 +208,43 @@ TEST(folders_from_outside_show_at_the_top) {
     free(rm); free(x); free(e); free(rel); free(text); free(pf);
     rmproj(d);
 }
+
+TEST(build_options_set_one_key_in_one_section) {
+    const char *t =
+        "name    = w\n"
+        "cflags  = -Wall      # warnings\n"
+        "cflags  = -Wextra\n"
+        "libs    = m\n"
+        "\n"
+        "# ---- variants\n"
+        "[target pro]\n"
+        "defines = PRO\n"
+        "\n"
+        "[ target  lite ]\n"
+        "\n"
+        "[config size]\n"
+        "cflags = -Os\n";
+    char *v = proj_text_value(t, NULL, "cflags");
+    CHECK_STR(v, "-Wall -Wextra");                         /* both lines, without the comment */
+    free(v);
+    CHECK(proj_text_value(t, "target pro", "cflags") == NULL);
+    CHECK(proj_text_value(t, "target gone", "defines") == NULL);
+    v = proj_text_value(t, "config size", "cflags"); CHECK_STR(v, "-Os"); free(v);
+
+    char *n = proj_text_set(t, NULL, "cflags", "-Wall -Werror");   /* one line, its spacing and comment kept */
+    CHECK(strstr(n, "cflags  = -Wall -Werror # warnings\n") != NULL);
+    CHECK(strstr(n, "-Wextra") == NULL);
+    char *n2 = proj_text_set(n, NULL, "defines", "A B=2");         /* new: after libs, not after the comment */
+    CHECK(strstr(n2, "libs    = m\ndefines = A B=2\n\n# ---- variants") != NULL);
+    free(n); n = proj_text_set(n2, "target pro", "defines", ""); free(n2);  /* "" takes it out */
+    CHECK(strstr(n, "[target pro]\n\n") != NULL);
+    n2 = proj_text_set(n, "target lite", "cc", "x86_64-w64-mingw32-gcc"); free(n);  /* an odd header still found */
+    CHECK(strstr(n2, "[ target  lite ]\ncc = x86_64-w64-mingw32-gcc\n") != NULL);
+    n = proj_text_set(n2, "config debug", "cflags", "-O0 -g3"); free(n2);   /* no [debug] yet: made at the end */
+    CHECK(ends_with(n, "cflags = -Os\n\n[debug]\ncflags = -O0 -g3\n"));
+    n2 = proj_text_set(n, "config debug", "ldflags", "-fsanitize=address"); free(n);
+    CHECK(ends_with(n2, "[debug]\ncflags = -O0 -g3\nldflags = -fsanitize=address\n"));
+    n = proj_text_set(n2, "config release", "cflags", ""); free(n2);         /* nothing to take out: no section made */
+    CHECK(strstr(n, "[release]") == NULL);
+    free(n);
+}

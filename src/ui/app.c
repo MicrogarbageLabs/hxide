@@ -538,6 +538,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
     out_build(a, a->out_pane);
     dview_build(a, a->dbg_pane);
     dialog_build(a);
+    options_build(a);
     hxu_raise(a->scrim);                                 /* menus and dialogs over everything */
     hxu_raise(a->dlg_scrim);
     hxu_raise(a->tip);
@@ -598,6 +599,7 @@ int ui_main(const char *project_path, int argc, char **argv) {
     projects_free(a);                                    /* builds, clangd and debuggers stop; sessions saved */
     browser_free(a);
     dialog_free(a);
+    options_free(a);
     chrome_free(a);
     ed_free(&a->find.ed); ed_free(&a->repl.ed); ed_free(&a->watch.ed);
     if (a->sans != a->mono) hxu_font_free(a->sans);

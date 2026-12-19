@@ -221,37 +221,143 @@ static int reload(project *p, char *err, size_t nerr) {
     return rc;
 }
 
-/* the lines of the section a change goes in: the loaded target's, else the top one */
-static void section_lines(const strv *lines, const char *target, int *from, int *to) {
+/* a section header's name, as "target X" or "config X" ([debug] and [release] are configs); NULL if not a header */
+static char *header_name(const char *line) {
+    const char *s = line;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s != '[') return NULL;
+    const char *e = strchr(++s, ']');
+    if (!e) return NULL;
+    strv w = { 0 };
+    char *in = xprintf("%.*s", (int)(e - s), s);
+    split_words(in, &w);
+    free(in);
+    char *name = w.n == 1 && (!strcmp(w.v[0], "debug") || !strcmp(w.v[0], "release")) ? xprintf("config %s", w.v[0])
+               : w.n == 2 ? xprintf("%s %s", w.v[0], w.v[1]) : xstrdup("?");
+    sv_free(&w);
+    return name;
+}
+
+/* the lines [from, to) of a section: NULL the top one, else "target X" or "config X"; 0 if it isn't there */
+static int find_section(const strv *lines, const char *section, int *from, int *to) {
     *from = 0;
     *to = lines->n;
-    int in = !target;
+    int in = !section;
     for (int i = 0; i < lines->n; i++) {
-        const char *s = lines->v[i];
-        while (*s == ' ' || *s == '\t') s++;
-        if (*s != '[') continue;
-        if (in) { *to = i; return; }
-        const char *t = s + 1;
-        while (*t == ' ') t++;
-        if (strncmp(t, "target", 6)) continue;
-        t += 6;
-        while (*t == ' ' || *t == '\t') t++;
-        size_t n = strlen(target);
-        const char *e = t + n;
-        while (*e == ' ' || *e == '\t') e++;
-        if (!strncmp(t, target, n) && *e == ']') { in = 1; *from = i + 1; }
+        char *h = header_name(lines->v[i]);
+        if (!h) continue;
+        if (in) { free(h); *to = i; return 1; }
+        if (!strcmp(h, section)) { in = 1; *from = i + 1; }
+        free(h);
     }
+    if (!in) *from = *to = lines->n;
+    return in;
+}
+
+/* the lines of the section a change goes in: the loaded target's, else the top one */
+static void section_lines(const strv *lines, const char *target, int *from, int *to) {
+    char *sect = target ? xprintf("target %s", target) : NULL;
+    if (!find_section(lines, sect, from, to)) { *from = 0; find_section(lines, NULL, from, to); }
+    free(sect);
+}
+
+static void read_lines(const char *text, strv *lines) {
+    char *t = xstrdup(text);
+    for (char *l = t, *n; l; l = n) {
+        n = strchr(l, '\n');
+        if (n) *n++ = 0;
+        if (n || *l) sv_push(lines, l);
+    }
+    free(t);
+}
+
+static void insert_line(strv *lines, int at, char *own) {
+    sv_push_own(lines, own);                          /* grow, then move it into place */
+    memmove(&lines->v[at + 1], &lines->v[at], sizeof *lines->v * (size_t)(lines->n - 1 - at));
+    lines->v[at] = own;
+}
+
+static void drop_line(strv *lines, int i) {
+    free(lines->v[i]);
+    memmove(&lines->v[i], &lines->v[i + 1], sizeof *lines->v * (size_t)(lines->n - i - 1));
+    lines->n--;
+}
+
+int proj_text_has(const char *text, const char *section) {
+    strv lines = { 0 };
+    read_lines(text, &lines);
+    int from, to, has = find_section(&lines, section, &from, &to);
+    sv_free(&lines);
+    return has;
+}
+
+char *proj_text_value(const char *text, const char *section, const char *key) {
+    strv lines = { 0 };
+    read_lines(text, &lines);
+    int from, to;
+    buf b = { 0 };
+    if (find_section(&lines, section, &from, &to))
+        for (int i = from; i < to; i++) {
+            char *v = line_value(lines.v[i], key);
+            if (v) { buf_addf(&b, "%s%s", b.n ? " " : "", v); free(v); }
+        }
+    sv_free(&lines);
+    if (!b.s) return NULL;
+    buf_add(&b, "", 0);
+    return b.s;
+}
+
+char *proj_text_set(const char *text, const char *section, const char *key, const char *value) {
+    strv lines = { 0 };
+    read_lines(text, &lines);
+    int from, to, have = find_section(&lines, section, &from, &to), first = -1;
+    for (int i = from; i < to; i++) {
+        char *v = line_value(lines.v[i], key);
+        if (!v) continue;
+        free(v);
+        if (first < 0 && *value) { first = i; continue; }
+        drop_line(&lines, i--);
+        to--;
+    }
+    if (first >= 0) {                                 /* keep its spacing before the value, and its comment after */
+        const char *l = lines.v[first], *eq = strchr(l, '='), *v = eq + 1;
+        while (*v == ' ' || *v == '\t') v++;
+        const char *c = NULL;
+        for (const char *q = v; *q && !c; q++)
+            if ((*q == '#' || *q == ';') && (q[-1] == ' ' || q[-1] == '\t')) c = q;
+        const char *gap = c;
+        while (gap && gap > v && (gap[-1] == ' ' || gap[-1] == '\t')) gap--;
+        int pad = c && (int)(gap - v) > (int)strlen(value) ? (int)(c - v) - (int)strlen(value) : 1;
+        char *nl = c ? xprintf("%.*s%s%*s%s", (int)(v - l), l, value, pad, "", c) : xprintf("%.*s%s", (int)(v - l), l, value);
+        free(lines.v[first]);
+        lines.v[first] = nl;
+    } else if (*value && have) {                      /* after the section's last setting, not its blank or comment lines */
+        int at = to;
+        while (at > from) {
+            const char *s = lines.v[at - 1];
+            while (*s == ' ' || *s == '\t') s++;
+            if (*s && *s != '#' && *s != ';') break;
+            at--;
+        }
+        insert_line(&lines, at, xprintf("%s = %s", key, value));
+    } else if (*value) {                              /* a section that isn't there yet: at the end */
+        if (lines.n && *lines.v[lines.n - 1]) sv_push(&lines, "");
+        sv_push_own(&lines, !strcmp(section, "config debug") ? xstrdup("[debug]") : !strcmp(section, "config release")
+                            ? xstrdup("[release]") : xprintf("[%s]", section));
+        sv_push_own(&lines, xprintf("%s = %s", key, value));
+    }
+    buf b = { 0 };
+    for (int i = 0; i < lines.n; i++) { buf_adds(&b, lines.v[i]); buf_add(&b, "\n", 1); }
+    buf_add(&b, "", 0);
+    sv_free(&lines);
+    return b.s;
 }
 
 int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_t nerr) {
     char *text = read_file(p->file, NULL);
     if (!text) { snprintf(err, nerr, "can't read %s", p->file); return -1; }
     strv lines = { 0 };
-    for (char *l = text, *n; l; l = n) {
-        n = strchr(l, '\n');
-        if (n) *n++ = 0;
-        if (n || *l) sv_push(&lines, l);
-    }
+    read_lines(text, &lines);
     free(text);
 
     /* drop the lines that say the opposite about exactly this file (with targets: in the loaded one's section) */
@@ -262,7 +368,7 @@ int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_
         char *v = line_value(lines.v[i], "exclude");
         int drop = v && (!strcmp(v, opposite) || (v[0] != '!' && v[0] == '/' && !exclude && !strcmp(v + 1, rel)));
         free(v);
-        if (drop) { free(lines.v[i]); memmove(&lines.v[i], &lines.v[i + 1], sizeof *lines.v * (size_t)(lines.n - i - 1)); lines.n--; i--; to--; }
+        if (drop) { drop_line(&lines, i--); to--; }
     }
     free(opposite);
     char *file = xstrdup(p->file);
@@ -272,10 +378,7 @@ int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_
         section_lines(&lines, p->target, &from, &to);
         int at = to;                                  /* the end of the section */
         while (at > from && !*lines.v[at - 1]) at--;  /* before the blank lines above the next */
-        char *add = xprintf(exclude ? "exclude = %s" : "exclude = !%s", rel);
-        sv_push_own(&lines, add);                     /* grow, then move it into place */
-        memmove(&lines.v[at + 1], &lines.v[at], sizeof *lines.v * (size_t)(lines.n - 1 - at));
-        lines.v[at] = add;
+        insert_line(&lines, at, xprintf(exclude ? "exclude = %s" : "exclude = !%s", rel));
         rc = write_lines(file, &lines);
         if (!rc) rc = reload(p, err, nerr);
     }

@@ -40,6 +40,14 @@ int    is_header_file(const char *rel);
    that says the opposite about exactly this file, and add `exclude = rel` or
    `exclude = !rel` in the top section only if patterns still disagree. The
    project is loaded again into *p. 0 ok. */
+/* Build Options: one key of one section of a project file's text. section is NULL for the top
+   one, else "target NAME" or "config NAME" ([debug] and [release] count as configs).
+   value: its lines' values joined, NULL if it has none. set: the text with the key set to value
+   ("" takes it out): the first line keeps its spacing and comment, the others go, a new line goes
+   after the section's last setting, and a section that isn't there goes at the end. */
+char *proj_text_value(const char *text, const char *section, const char *key);
+int   proj_text_has(const char *text, const char *section);       /* the section is there */
+char *proj_text_set(const char *text, const char *section, const char *key, const char *value);
 int proj_set_excluded(project *p, const char *rel, int exclude, char *err, size_t nerr);
 
 /* ---- diagnostics --------------------------------------------------------------------- */
