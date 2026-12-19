@@ -75,12 +75,12 @@ void sbars_draw(app *a, hxu_surface *s, hxu_canvas *c, const sbars *b) {
         if (!bar_geom(r, b, axis, &t0, &tl, &pos, &len)) continue;
         int held = a->sb_drag_s == s && a->sb_drag == axis, hot = held || (a->sb_hot_s == s && a->sb_hot == axis);
         hxu_unit th = hot ? HXU_DP(12) : HXU_DP(8), edge = HXU_DP(2);
-        hxu_color col = held ? 0xC0FFFFFFu : hot ? 0x90FFFFFFu : 0x60FFFFFFu;
+        hxu_color col = held ? 0xF0FFFFFFu : hot ? 0xC8FFFFFFu : 0x98FFFFFFu;
         if (axis == 1) {
-            if (hot) hxu_fill(c, (hxu_rect){ r.w - SB_SIZE, t0, SB_SIZE, tl }, 0, 0x18FFFFFFu);
+            if (hot) hxu_fill(c, (hxu_rect){ r.w - SB_SIZE, t0, SB_SIZE, tl }, 0, 0x24FFFFFFu);
             hxu_fill(c, (hxu_rect){ r.w - edge - th, pos, th, len }, th / 2, col);
         } else {
-            if (hot) hxu_fill(c, (hxu_rect){ t0, r.h - SB_SIZE, tl, SB_SIZE }, 0, 0x18FFFFFFu);
+            if (hot) hxu_fill(c, (hxu_rect){ t0, r.h - SB_SIZE, tl, SB_SIZE }, 0, 0x24FFFFFFu);
             hxu_fill(c, (hxu_rect){ pos, r.h - edge - th, len, th }, th / 2, col);
         }
     }
