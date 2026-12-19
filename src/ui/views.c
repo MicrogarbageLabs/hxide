@@ -158,16 +158,29 @@ static hxu_surface *pane_body(hxu_surface *pane, const char *name, hxu_draw_fn d
 
 /* ---- the file tree ------------------------------------------------------------------- */
 
+static hxu_unit tree_height(app *a) {                   /* room under the last row for the bar along the bottom */
+    int across = a->tree_body && a->w->tree_w > hxu_bounds(a->tree_body).w;
+    return a->w->nrows * a->row_h + PAD + (across ? HXU_DP(12) : 0);
+}
+
 void tree_refresh(app *a) {
     free(a->w->rows);
     a->w->nrows = ftree_project_rows(a->w->tree, &a->w->rows);
+    a->w->tree_w = 0;                                   /* the widest row: indent, box, name, the unsaved dot and "test" */
+    for (int i = 0; a->sans && i < a->w->nrows; i++) {
+        fnode *n = a->w->rows[i];
+        hxu_unit w = PAD + n->depth * HXU_DP(14) + TICK + HXU_DP(6) + text_width(a->sans, a->fs, n->name) + HXU_DP(18) + PAD;
+        if (n->kind == FILE_TEST) w += text_width(a->sans, HXU_DP(10), "test");
+        if (w > a->w->tree_w) a->w->tree_w = w;
+    }
     if (a->tree_body) {
-        clamp_scroll(&a->w->tree_scroll, a->w->nrows * a->row_h + PAD, hxu_bounds(a->tree_body).h);
+        clamp_scroll(&a->w->tree_scroll, tree_height(a), hxu_bounds(a->tree_body).h);
+        clamp_scroll(&a->w->tree_x, a->w->tree_w, hxu_bounds(a->tree_body).w);
         hxu_invalidate(a->tree_body);
     }
 }
 
-static sbars tree_bars(app *a) { return (sbars){ .y = &a->w->tree_scroll, .h = a->w->nrows * a->row_h + PAD }; }
+static sbars tree_bars(app *a) { return (sbars){ .y = &a->w->tree_scroll, .h = tree_height(a), .x = &a->w->tree_x, .w = a->w->tree_w }; }
 
 static void tree_draw(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
@@ -180,7 +193,7 @@ static void tree_draw(hxu_surface *s, hxu_canvas *c) {
         fnode *n = a->w->rows[i];
         if (a->w->selected && !strcmp(a->w->selected, n->rel)) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_SEL);
         else if (i == a->tree_hover) hxu_fill(c, (hxu_rect){ 0, y, b.w, a->row_h }, 0, C_HOVER);
-        hxu_unit x = PAD + n->depth * HXU_DP(14);
+        hxu_unit x = PAD + n->depth * HXU_DP(14) - a->w->tree_x;
         hxu_unit base = y + a->ascent + (a->row_h - a->ascent) / 4;
         if (n->is_dir) {
             hxu_unit cx = x + HXU_DP(5), cy = y + a->row_h / 2;            /* a chevron */
@@ -235,7 +248,12 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
     hxu_pointer *p = e->data;
     switch (e->type) {
     case HXU_EV_WHEEL:
-        scroll_by(&a->w->tree_scroll, p->wheel_y, 3 * a->row_h, a->w->nrows * a->row_h + PAD, hxu_bounds(s).h);
+    {
+        int32_t dx = p->wheel_x, dy = p->wheel_y;
+        if (p->mods & HXU_MOD_SHIFT) { dx = dy; dy = 0; }
+        scroll_by(&a->w->tree_scroll, dy, 3 * a->row_h, tree_height(a), hxu_bounds(s).h);
+        scroll_by(&a->w->tree_x, dx, 6 * a->char_w, a->w->tree_w, hxu_bounds(s).w);
+    }
         a->tree_hover = tree_row_at(a, p->y);
         hxu_invalidate(s);
         return 1;
@@ -245,6 +263,10 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
         return 1;
     }
     case HXU_EV_LEAVE: a->tree_hover = -1; hxu_invalidate(s); return 1;
+    case HXU_EV_RESIZE:
+        clamp_scroll(&a->w->tree_scroll, tree_height(a), hxu_bounds(s).h);
+        clamp_scroll(&a->w->tree_x, a->w->tree_w, hxu_bounds(s).w);
+        return 0;
     case HXU_EV_POINTER_DOWN: {
         int i = tree_row_at(a, p->y);
         if (p->button == HXU_BUTTON_RIGHT) {            /* the same menu as the file browser's */
@@ -259,7 +281,7 @@ static int tree_on(hxu_surface *s, hxu_event *e) {
         if (i < 0 || p->button != HXU_BUTTON_LEFT) return 1;
         fnode *n = a->w->rows[i];
         if (n->is_dir) { n->expanded = !n->expanded; tree_refresh(a); return 1; }
-        hxu_unit x = PAD + n->depth * HXU_DP(14);
+        hxu_unit x = PAD + n->depth * HXU_DP(14) - a->w->tree_x;
         if (n->outside && n->kind != FILE_OTHER && p->x >= x - HXU_DP(4) && p->x < x + TICK + HXU_DP(4)) {
             app_status(a, DIAG_NOTE, "%s is a source = line in the project file: take the line out to leave it out", n->rel);
             return 1;

@@ -104,7 +104,7 @@ typedef struct ws {
     fnode      *tree;
     fnode     **rows;
     int         nrows;
-    hxu_unit    tree_scroll;
+    hxu_unit    tree_scroll, tree_x, tree_w;   /* scrolled down and across, and how wide the rows are */
     char       *selected;                      /* rel of the file shown */
     struct bnode *bro_root, **bro_rows;
     int         bro_nrows, bro_cap, bro_hidden;
