@@ -128,7 +128,21 @@ hxide's `release` is `-O2 -DNDEBUG`. If the Makefile's release build kept `asser
 cflags = -O2
 ```
 
-**Per-file flags** (hxds builds `spsc_ring.c` as C11 and the rest as C99) don't exist. Build everything with the newer standard, or check that the older one compiles it: hxds builds as C99 without warnings unless `-Wpedantic` is on.
+**Per-file flags** (hxds builds `spsc_ring.c` as C11 and the rest as C99) don't exist: put the files that need other flags in a target of their own. hxds's `lib` target is C99 and excludes the ring and its tests, and its `spsc` target is C11 and takes only those:
+
+```ini
+std.c   = c99
+
+[target lib]
+exclude = src/hxds_spsc_ring.c tests/spsc_ring.c tests/spsc_ring_stress.c
+
+[target spsc]
+name    = hxds-spsc
+std.c   = c11
+exclude = src/ tests/ !src/hxds_spsc_ring.c !tests/spsc_ring.c !tests/spsc_ring_stress.c
+```
+
+In `exclude =`, the last pattern that matches wins, and a target's patterns come after the top section's.
 
 ### `make dist`
 
