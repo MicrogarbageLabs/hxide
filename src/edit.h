@@ -75,6 +75,9 @@ int  ed_find(editor *e, const char *needle, int flags);
 int  ed_find_at(const editor *e, int line, int from_col, const char *needle, int flags);   /* column, or -1 */
 int  ed_replace(editor *e, const char *needle, const char *with, int flags);   /* the selected match, then find the next */
 int  ed_replace_all(editor *e, const char *needle, const char *with, int flags);   /* how many; one undo step */
+/* Each of n spans (at[i], len[i] bytes on that line), in order and not overlapping, becomes
+   `with`: one undo step. How many were replaced (a span past its line's end isn't). */
+int  ed_replace_spans(editor *e, const epos *at, const int *len, int n, const char *with);
 
 /* columns: tabs expand, a code point is one column */
 int  ed_vis_col(const editor *e, int line, int col);

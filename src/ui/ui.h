@@ -25,6 +25,7 @@
 #include "lsp.h"
 #include "model.h"
 #include "proj.h"
+#include "symidx.h"
 
 #include <pthread.h>
 #include <sys/types.h>
@@ -41,6 +42,8 @@ typedef struct { char *text; diag d; } out_line;
 /* toolbar icons (chrome.c) */
 enum { IC_NONE, IC_NEW, IC_NEW_DIR, IC_OPEN, IC_SAVE, IC_SAVE_ALL, IC_CLOSE, IC_BUILD, IC_REBUILD, IC_CLEAN, IC_TEST,
        IC_STOP_BUILD, IC_DEBUG, IC_PAUSE, IC_STOP, IC_OVER, IC_INTO, IC_OUT, IC_FOLDER, IC_FILE, IC_TRASH, IC_OPTIONS };
+
+enum { SCOPE_PROJECT, SCOPE_TARGET, SCOPE_OPEN };
 
 enum { BROWSE_OPEN, BROWSE_NEW_FILE, BROWSE_NEW_DIR, BROWSE_PROJECT };
 
@@ -130,9 +133,14 @@ typedef struct ws {
     int         comp_open, comp_id, comp_incomplete, comp_waiting;
     epos        comp_start;                    /* where the word being completed starts */
     doc        *comp_doc;
-    int         def_id;
+    int         def_id, def_decl;              /* def_decl: what was asked for was the declaration */
     struct { char *rel; epos at; } back[32];   /* where F12 came from: Alt+Left goes back */
     int         nback;
+
+    /* hxide's own index (nav.c), and what Replace in Project or Rename changed, to put back */
+    symidx      idx;
+    struct repl_undo { char *rel, *old, *now; size_t old_n, now_n; int open; uint64_t ver; } *rundo;
+    int         nrundo;
 
     /* the debugger (debugview.c) */
     dbg         dbg;
@@ -221,6 +229,9 @@ typedef struct app {
     hxu_surface *find_bar, *find_box, *repl_box;
     field       find, repl;
     int         find_open, repl_open, find_flags;
+    int         find_scope;                    /* SCOPE_*: what Find in Project, Replace in Project and Find References go through */
+    int         repl_project;                  /* the replace row replaces in every file of the scope */
+    int         proj_hits, proj_files;         /* what the last Find in Project found */
     epos        find_from;                     /* where incremental search starts */
     int         close_warned;
 
@@ -282,6 +293,7 @@ void chrome_tick(app *a, uint64_t now);                 /* the root's "wake": to
 int  chrome_key(app *a, const hxu_key *k);              /* a shortcut; 1 if it was one */
 void icon_draw(hxu_canvas *c, int icon, hxu_rect r, hxu_color col, hxu_color bg);
 void menu_popup(app *a, hxu_unit gx, hxu_unit gy, const mitem *items, int n);   /* at a point in the window */
+void menu_popup_cmds(app *a, hxu_unit gx, hxu_unit gy, const char *const *ids);   /* commands by id, "-" a line; NULL ends */
 void menu_bar_open(app *a, int i);
 void menu_close(app *a);
 void tip_hide(app *a);
@@ -358,6 +370,7 @@ int  docs_modified(app *a);
 void docs_free(app *a);
 void find_show(app *a, int replace);
 void find_hide(app *a);
+void find_show_project(app *a);                         /* Ctrl+Shift+H: replace in every file of the scope */
 void project_search(app *a);
 void caret_wake(app *a, uint64_t now);                  /* the root's "wake" */
 void caret_kick(app *a);                                /* shown now, blinking from now */
@@ -380,9 +393,23 @@ void lang_free(app *a);
 void lang_complete(app *a, int explicit_);              /* Ctrl+Space */
 int  lang_comp_key(app *a, const hxu_key *k);           /* the popup's keys; 1 if it took it */
 void lang_comp_close(app *a);
-void lang_goto_def(app *a);                             /* F12, Ctrl+click */
+int  lang_goto(app *a, int decl);                       /* asks the server; 0 if there's none to ask */
 void lang_go_back(app *a);                              /* Alt+Left */
 const ldiag *lang_diag_at(doc *d, int line, int col);  /* the worst on the line, nearest col; NULL none */
+
+/* nav.c: definitions, references, rename, replace in project */
+void nav_goto_def(app *a);                              /* F12, Ctrl+click */
+void nav_goto_decl(app *a);                             /* Ctrl+F12 */
+void nav_index_goto(app *a, int decl);                  /* from hxide's own index */
+void nav_jump(app *a, const char *path, int line, int col);   /* there, and Alt+Left comes back */
+void nav_refs(app *a);                                  /* Shift+F12 */
+void nav_rename(app *a);                                /* F2 */
+void nav_free(app *a);
+void scope_files(app *a, int scope, int c_only, strv *out);
+const char *scope_name(app *a);                         /* "the project", "target linux", "the open files" */
+void replace_in_project(app *a, const char *needle, const char *with, int flags);
+void replace_undo(app *a);
+int  replace_undo_live(app *a);
 
 /* drawing helpers, views.c */
 enum {

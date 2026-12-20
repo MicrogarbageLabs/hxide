@@ -536,7 +536,20 @@ static int code_on(hxu_surface *s, hxu_event *e) {
     case HXU_EV_RESIZE: clamp_view(a); return 0;
     case HXU_EV_POINTER_DOWN: {
         hxu_pointer *p = e->data;
-        if (!d || !d->ok || p->button != HXU_BUTTON_LEFT) return 1;
+        if (!d || !d->ok) return 1;
+        if (p->button == HXU_BUTTON_RIGHT && p->x >= gutter_w(a)) {      /* the code's menu, for what's under it */
+            epos at = pos_at(a, p->x, p->y), f, t;
+            ed_sel_range(&d->ed, &f, &t);
+            int in_sel = ed_has_sel(&d->ed) && (at.line > f.line || (at.line == f.line && at.col >= f.col)) &&
+                         (at.line < t.line || (at.line == t.line && at.col <= t.col));
+            if (!in_sel) ed_set_cursor(&d->ed, at, 0);
+            lang_comp_close(a);
+            code_changed(a);
+            static const char *const ids[] = { "def", "decl", "refs", "rename", "-", "cut", "copy", "paste", "-", "search", "repl_proj", NULL };
+            menu_popup_cmds(a, p->gx, p->gy, ids);
+            return 1;
+        }
+        if (p->button != HXU_BUTTON_LEFT) return 1;
         epos at = pos_at(a, p->x, p->y);
         uint64_t now = hxu_time_us(a->ui);
         a->clicks = now - a->last_click < 400000 && at.line == a->click_line ? a->clicks % 3 + 1 : 1;
@@ -547,7 +560,7 @@ static int code_on(hxu_surface *s, hxu_event *e) {
         if ((p->mods & HXU_MOD_CTRL) && p->x >= gutter_w(a)) {   /* Ctrl+click: go to its definition */
             ed_set_cursor(&d->ed, at, 0);
             code_changed(a);
-            lang_goto_def(a);
+            nav_goto_def(a);
             a->clicks = 0;
             return 1;
         }
@@ -696,7 +709,11 @@ static void bar_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_fill(c, (hxu_rect){ 0, b.h - HXU_DP(1), b.w, HXU_DP(1) }, 0, C_LINE);
     char *needle = ed_text(&a->find.ed, NULL);
     char info[96] = "";
-    if (*needle && a->w->cur && a->w->cur->ok) {
+    if (*needle && a->repl_project) {                  /* what Find in Project found */
+        if (!a->proj_hits) snprintf(info, sizeof info, "no matches");
+        else snprintf(info, sizeof info, "%d match%s in %d file%s", a->proj_hits, a->proj_hits == 1 ? "" : "es",
+                      a->proj_files, a->proj_files == 1 ? "" : "s");
+    } else if (*needle && a->w->cur && a->w->cur->ok) {
         int which, n = count_matches(a, needle, &which);
         if (!n) snprintf(info, sizeof info, "no matches");
         else if (which) snprintf(info, sizeof info, "%d of %d", which, n);
@@ -714,10 +731,19 @@ static void bar_draw(hxu_surface *s, hxu_canvas *c) {
         hxu_draw_text(c, a->sans, a->fs, x + (r.w - w) / 2, base, opts[i], -1, a->find_flags & bits[i] ? C_TEXT : C_DIM);
         x += HXU_DP(32);
     }
+    char scope[96];                                    /* where Ctrl+Shift+F and H go: Alt+S, or a click */
+    snprintf(scope, sizeof scope, "in %s", scope_name(a));
+    hxu_unit sw = text_width(a->sans, HXU_DP(12), scope) + HXU_DP(16);
+    hxu_rect sr = { x, HXU_DP(6), sw, BAR_H - HXU_DP(12) };
+    hxu_fill(c, sr, HXU_DP(4), a->repl_project ? C_SEL : C_HOVER);
+    hxu_draw_text(c, a->sans, HXU_DP(12), x + HXU_DP(8), base, scope, -1, a->repl_project ? C_TEXT : C_DIM);
+    x += sw + HXU_DP(4);
     hxu_draw_text(c, a->sans, a->fs, x + HXU_DP(6), base, info, -1, !strcmp(info, "no matches") ? C_ERROR : C_DIM);
     if (a->repl_open) {
         hxu_unit y2 = BAR_H + BAR_H / 2 + a->ascent / 2 - HXU_DP(1);
-        hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(276), y2, "Enter: replace    Ctrl+Enter: all", -1, C_FAINT);
+        hxu_draw_text(c, a->sans, HXU_DP(12), HXU_DP(276), y2, a->repl_project
+            ? "Enter: replace in every file listed below    Alt+S: where    (Edit > Undo Replace in Project)"
+            : "Enter: replace    Ctrl+Enter: all    Ctrl+Shift+H: in the project", -1, C_FAINT);
     }
 }
 
@@ -744,15 +770,45 @@ static void find_changed(app *a, field *f) {          /* as you type: from where
     hxu_invalidate(a->find_bar);
 }
 
+static void next_scope(app *a) {
+    a->find_scope = (a->find_scope + 1) % 3;
+    if (a->find_scope == SCOPE_TARGET && !a->w->proj.targets.n) a->find_scope = SCOPE_OPEN;   /* no targets: the project is the one */
+    hxu_invalidate(a->find_bar);
+    if (a->repl_project) project_search(a);            /* what would change, again */
+    else app_status(a, DIAG_NONE, "Find in Project (Ctrl+Shift+F) looks in %s", scope_name(a));
+}
+
 static int find_toggles(app *a, const hxu_key *k) {
-    if (!(k->mods & HXU_MOD_ALT) || (k->key != 'c' && k->key != 'w')) return 0;
+    if (!(k->mods & HXU_MOD_ALT) || (k->key != 'c' && k->key != 'w' && k->key != 's')) return 0;
+    if (k->key == 's') { next_scope(a); return 1; }
     a->find_flags ^= k->key == 'c' ? FIND_CASE : FIND_WORD;
     find_changed(a, &a->find);
+    if (a->repl_project) project_search(a);
     return 1;
+}
+
+static int bar_on(hxu_surface *s, hxu_event *e) {       /* clicks on the toggles and the scope */
+    app *a = hxu_user(s);
+    if (e->type != HXU_EV_POINTER_DOWN) return 0;
+    hxu_pointer *p = e->data;
+    hxu_unit x = HXU_DP(8) + HXU_DP(260) + HXU_DP(8);
+    if (p->y > BAR_H) return 0;
+    if (p->x >= x && p->x < x + HXU_DP(64)) {
+        a->find_flags ^= p->x < x + HXU_DP(32) ? FIND_CASE : FIND_WORD;
+        find_changed(a, &a->find);
+        if (a->repl_project) project_search(a);
+        return 1;
+    }
+    char scope[96];
+    snprintf(scope, sizeof scope, "in %s", scope_name(a));
+    x += HXU_DP(64);
+    if (p->x >= x && p->x < x + text_width(a->sans, HXU_DP(12), scope) + HXU_DP(16)) { next_scope(a); return 1; }
+    return 0;
 }
 
 static int find_key(app *a, field *f, const hxu_key *k) {
     (void)f;
+    if (k->key == HXU_KEY_ENTER && a->repl_project) { project_search(a); return 1; }   /* list what would change */
     if (k->key == HXU_KEY_ENTER) { find_again(a, (k->mods & HXU_MOD_SHIFT) != 0); return 1; }
     if (k->key == HXU_KEY_ESCAPE) { find_hide(a); return 1; }
     if (k->key == HXU_KEY_TAB && a->repl_open) { hxu_focus(a->repl_box); return 1; }
@@ -766,8 +822,14 @@ static int repl_key(app *a, field *f, const hxu_key *k) {
     if (k->key == HXU_KEY_ESCAPE) { find_hide(a); return 1; }
     if (k->key == HXU_KEY_TAB) { hxu_focus(a->find_box); return 1; }
     if (k->key != HXU_KEY_ENTER) return find_toggles(a, k);
-    if (!a->w->cur || !a->w->cur->ok) return 1;
     char *needle = ed_text(&a->find.ed, NULL), *with = ed_text(&a->repl.ed, NULL);
+    if (a->repl_project) {
+        replace_in_project(a, needle, with, a->find_flags);
+        free(needle); free(with);
+        hxu_invalidate(a->find_bar);
+        return 1;
+    }
+    if (!a->w->cur || !a->w->cur->ok) { free(needle); free(with); return 1; }
     if (*needle) {
         if (k->mods & HXU_MOD_CTRL) {
             int n = ed_replace_all(&a->w->cur->ed, needle, with, a->find_flags);
@@ -790,6 +852,7 @@ static void place_bar(app *a) {
 
 void find_show(app *a, int replace) {
     int was = a->find_open;
+    a->repl_project = 0;
     a->find_open = 1;
     a->repl_open = replace || (was && a->repl_open);
     if (a->w->cur && a->w->cur->ok) {
@@ -812,8 +875,18 @@ void find_show(app *a, int replace) {
     hxu_invalidate(a->code_body);
 }
 
+void find_show_project(app *a) {
+    find_show(a, 1);
+    a->repl_project = 1;
+    char *needle = ed_text(&a->find.ed, NULL);
+    if (*needle) project_search(a);                    /* what would change */
+    else hxu_focus(a->find_box);
+    free(needle);
+    hxu_invalidate(a->find_bar);
+}
+
 void find_hide(app *a) {
-    a->find_open = a->repl_open = 0;
+    a->find_open = a->repl_open = a->repl_project = 0;
     place_bar(a);
     hxu_focus(a->code_body);
     hxu_invalidate(a->code_body);
@@ -837,16 +910,15 @@ static void search_doc(app *a, const editor *e, const char *rel, const char *nee
     *files += found;
 }
 
-static void search_tree(app *a, fnode *n, const char *needle, int *hits, int *files) {
-    for (int i = 0; i < n->nkids && *hits < 5000; i++) {
-        fnode *k = n->kids[i];
-        if (k->is_dir) { search_tree(a, k, needle, hits, files); continue; }
-        doc *d = doc_find(a, k->rel);                  /* an open file: what's being edited, saved or not */
-        if (d && d->ok) { search_doc(a, &d->ed, k->rel, needle, hits, files); continue; }
-        char *path = xprintf("%s/%s", a->w->proj.root, k->rel);
+static void search_files(app *a, const strv *files, const char *needle, int *hits, int *files_hit) {
+    for (int i = 0; i < files->n && *hits < 5000; i++) {
+        const char *rel = files->v[i];
+        doc *d = doc_find(a, rel);                     /* an open file: what's being edited, saved or not */
+        if (d) { if (d->ok) search_doc(a, &d->ed, rel, needle, hits, files_hit); continue; }
+        char *path = rel[0] == '/' ? xstrdup(rel) : xprintf("%s/%s", a->w->proj.root, rel);
         editor e;
         ed_init(&e);
-        if (!ed_load(&e, path) && !e.binary && e.n < 200000) search_doc(a, &e, k->rel, needle, hits, files);
+        if (!ed_load(&e, path) && !e.binary && e.n < 200000) search_doc(a, &e, rel, needle, hits, files_hit);
         ed_free(&e);
         free(path);
     }
@@ -866,13 +938,21 @@ void project_search(app *a) {
     }
     if (!*needle) { free(needle); find_show(a, 0); app_status(a, DIAG_NONE, "type what to find, then Ctrl+Shift+F"); return; }
     out_clear(a);
-    char *head = xprintf("$ search %s\"%s\"", a->find_flags & FIND_CASE ? "(case) " : "", needle);
+    char *head = xprintf("$ search %s%s\"%s\" in %s", a->find_flags & FIND_CASE ? "(case) " : "",
+                         a->find_flags & FIND_WORD ? "(word) " : "", needle, scope_name(a));
     out_add(a, head);
     free(head);
     int hits = 0, files = 0;
-    search_tree(a, a->w->tree, needle, &hits, &files);
-    app_status(a, hits ? DIAG_OK : DIAG_WARNING, "%d match%s in %d file%s for \"%s\"%s", hits, hits == 1 ? "" : "es",
-               files, files == 1 ? "" : "s", needle, hits >= 5000 ? " (the first 5000)" : "");
+    strv list = { 0 };
+    scope_files(a, a->find_scope, 0, &list);
+    search_files(a, &list, needle, &hits, &files);
+    sv_free(&list);
+    a->proj_hits = hits;
+    a->proj_files = files;
+    hxu_invalidate(a->find_bar);
+    app_status(a, hits ? DIAG_OK : DIAG_WARNING, "%d match%s in %d file%s for \"%s\"%s%s", hits, hits == 1 ? "" : "es",
+               files, files == 1 ? "" : "s", needle, hits >= 5000 ? " (the first 5000)" : "",
+               a->repl_project && hits ? ": Enter in the second box replaces them" : "");
     a->w->out_scroll = 0;
     a->w->out_follow = 0;
     hxu_invalidate(a->out_body);
@@ -894,8 +974,8 @@ void code_build(app *a, hxu_surface *pane) {
     a->code_body = hxu_surface_new(pane, &(hxu_surface_desc){ .name = "code", .anchor = HXU_STRETCH,
         .draw = code_draw, .on = code_on, .user = a, .flags = HXU_FOCUSABLE });
     a->find_bar = hxu_surface_new(pane, &(hxu_surface_desc){ .name = "find", .anchor = { 0, 0, 65536, 0 },
-        .b = BAR_H, .flags = HXU_HIDDEN, .draw = bar_draw, .user = a });
-    a->find_box = field_new(a, &a->find, a->find_bar, "what", 0, "Find (Enter, Shift+Enter; Alt+C case, Alt+W word)", find_changed, find_key);
+        .b = BAR_H, .flags = HXU_HIDDEN, .draw = bar_draw, .on = bar_on, .user = a });
+    a->find_box = field_new(a, &a->find, a->find_bar, "what", 0, "Find (Enter, Shift+Enter; Alt+C case, Alt+W word, Alt+S where)", find_changed, find_key);
     a->repl_box = field_new(a, &a->repl, a->find_bar, "with", BAR_H, "Replace with", NULL, repl_key);
     tabs_build(a, pane);
     place_bar(a);

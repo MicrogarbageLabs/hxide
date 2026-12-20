@@ -189,3 +189,23 @@ TEST(paste_is_one_step_and_crlf_round_trips) {
     CHECK_STR(text(), "one\r\ntwo\r\n");
     char *c = xprintf("rm -rf %s", dir); if (system(c)) { } free(c); free(f);
 }
+
+TEST(replace_spans_is_one_undo_step) {
+    editor e;
+    ed_init(&e);
+    ed_set_text(&e, "int n = n;\nn++;\n", 16);
+    epos at[3] = { { 0, 4 }, { 0, 8 }, { 1, 0 } };
+    int len[3] = { 1, 1, 1 };
+    CHECK_EQ(ed_replace_spans(&e, at, len, 3, "count"), 3);
+    char *t = ed_text(&e, NULL);
+    CHECK_STR(t, "int count = count;\ncount++;\n");
+    free(t);
+    CHECK(ed_undo(&e));
+    t = ed_text(&e, NULL);
+    CHECK_STR(t, "int n = n;\nn++;\n");
+    free(t);
+    epos past[1] = { { 1, 3 } };                         /* runs off its line: left alone */
+    int plen[1] = { 5 };
+    CHECK_EQ(ed_replace_spans(&e, past, plen, 1, "x"), 0);
+    ed_free(&e);
+}

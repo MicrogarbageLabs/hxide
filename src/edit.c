@@ -705,6 +705,22 @@ int ed_replace(editor *e, const char *needle, const char *with, int flags) {
     return ed_find(e, needle, flags & ~FIND_BACK);
 }
 
+int ed_replace_spans(editor *e, const epos *at, const int *len, int n, const char *with) {
+    size_t wn = strlen(with);
+    int count = 0;
+    begin(e, 0);
+    for (int i = n - 1; i >= 0; i--) {                 /* from the end: earlier places don't move */
+        epos p = at[i];
+        if (p.line < 0 || p.line >= e->n || p.col < 0 || p.col + len[i] > e->l[p.line].n) continue;
+        del(e, p, (epos){ p.line, p.col + len[i] });
+        ins(e, p, with, wn);
+        count++;
+    }
+    e->cur = e->anchor = clamp(e, e->cur);
+    e->typing = 0;
+    return count;
+}
+
 int ed_replace_all(editor *e, const char *needle, const char *with, int flags) {
     size_t nn = strlen(needle), wn = strlen(with);
     if (!nn || strchr(needle, '\n')) return 0;

@@ -110,6 +110,7 @@ static void ws_free(app *a, ws *w) {
     if (w->running) { pthread_join(w->reader, NULL); close(w->out_fd); }
     lang_stop(a);
     lang_free(a);
+    nav_free(a);
     dview_free(a);
     browser_free_root(a);
     out_clear(a);

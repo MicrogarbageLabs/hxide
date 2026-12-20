@@ -387,6 +387,17 @@ printf '[package bad]\ncolour = red\n' >> uml.hxproj
 out=$("$HX" targets 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "a package takes targets, files, folder, archive, crlf and strip, not .colour."' "a package's unknown key: $out"
 cd "$C_DIR"
 
+# ---- symbols: hxide's own index ---------------------------------------------------------
+S_DIR=$(mktemp -d)
+mkdir -p "$S_DIR/src" "$S_DIR/inc"
+printf 'name = sx\nincdir = inc\n' > "$S_DIR/sx.hxproj"
+printf '#define LIMIT 4\nint twice(int x);\n' > "$S_DIR/inc/api.h"
+printf '#include "api.h"\nstatic int hidden = 1;\nint twice(int x) { return 2 * x + hidden; }\nint main(void) { return twice(LIMIT); }\n' > "$S_DIR/src/main.c"
+out=$("$HX" -p "$S_DIR" symbols twice 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^inc/api.h:2:5: function decl twice" && echo "$out" | grep -q "^src/main.c:3:5: function def twice"' "symbols finds a declaration in an incdir and the definition: $out"
+out=$("$HX" -p "$S_DIR" symbols 2>/dev/null); check 'echo "$out" | grep -q "macro def LIMIT" && echo "$out" | grep -q "variable def hidden" && ! echo "$out" | grep -q " x$"' "every symbol, and no parameters: $out"
+out=$("$HX" -p "$S_DIR" symbols nothing_here 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "0 symbols"' "an unknown name exits 1: $out"
+rm -rf "$S_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 

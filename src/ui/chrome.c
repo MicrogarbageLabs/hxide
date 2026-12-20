@@ -218,6 +218,7 @@ static void do_select_all(app *a) { send_key(a, 'a', HXU_MOD_CTRL); }
 static void do_comment(app *a) { send_key(a, '/', HXU_MOD_CTRL); }
 static void do_find(app *a) { find_show(a, 0); }
 static void do_replace(app *a) { find_show(a, 1); }
+static void do_replace_project(app *a) { find_show_project(a); }
 static void do_complete(app *a) { hxu_focus(a->code_body); lang_complete(a, 1); }
 static void do_build(app *a) { app_run(a, "build"); }
 static void do_rebuild(app *a) { app_run(a, "rebuild"); }
@@ -320,8 +321,13 @@ static const cmd CMDS[] = {
     { "find", "Find...", "Ctrl+F", 0, BIND, 'f', C, do_find, has_doc, NULL, NULL },
     { "replace", "Replace...", "Ctrl+H", 0, BIND, 'h', C, do_replace, has_doc, NULL, NULL },
     { "search", "Find in Project", "Ctrl+Shift+F", 0, BIND, 'f', C | S, project_search, NULL, NULL, NULL },
+    { "repl_proj", "Replace in Project...", "Ctrl+Shift+H", 0, BIND, 'h', C | S, do_replace_project, NULL, NULL, NULL },
+    { "undo_repl", "Undo Replace in Project", NULL, 0, NOBIND, 0, 0, replace_undo, replace_undo_live, NULL, NULL },
     { "complete", "Complete", "Ctrl+Space", 0, NOBIND, 0, 0, do_complete, has_doc, NULL, NULL },
-    { "def", "Go to Definition", "F12", 0, BIND, F(12), 0, lang_goto_def, has_doc, NULL, NULL },
+    { "def", "Go to Definition", "F12", 0, BIND, F(12), 0, nav_goto_def, has_doc, NULL, NULL },
+    { "decl", "Go to Declaration", "Ctrl+F12", 0, BIND, F(12), C, nav_goto_decl, has_doc, NULL, NULL },
+    { "refs", "Find References", "Shift+F12", 0, BIND, F(12), S, nav_refs, has_doc, NULL, NULL },
+    { "rename", "Rename Symbol...", "F2", 0, BIND, F(2), 0, nav_rename, has_doc, NULL, NULL },
     { "back", "Go Back", "Alt+Left", 0, BIND, HXU_KEY_LEFT, A, lang_go_back, NULL, NULL, NULL },
 
     { "build", "Build", "Ctrl+B", IC_BUILD, BIND, 'b', C, do_build, idle, NULL, NULL },
@@ -387,7 +393,7 @@ static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 #define NBAR 4
 static const char *const MENUS[NBAR][32] = {
     { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "open_project", "close_project", "next_project", "prev_project", "-", "quit", NULL },
-    { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
+    { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "repl_proj", "undo_repl", "-", "def", "decl", "refs", "rename", "back", NULL },
     { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", "-", "options", "-", "dist", "keil", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
 };
@@ -478,6 +484,16 @@ void menu_popup(app *a, hxu_unit gx, hxu_unit gy, const mitem *items, int n) {
 static void add_cmd_item(mitem *m, int *n, app *a, const cmd *c) {
     m[*n] = (mitem){ (char *)cmd_says(a, c), c->keys, c->checked ? c->checked(a) : -1, cmd_live(a, c), 0, run_cmd, (void *)c };
     (*n)++;
+}
+
+void menu_popup_cmds(app *a, hxu_unit gx, hxu_unit gy, const char *const *ids) {
+    mitem m[32];
+    int n = 0;
+    for (int j = 0; ids[j] && n < 32; j++) {
+        if (!strcmp(ids[j], "-")) m[n++] = (mitem){ NULL, NULL, -1, 0, 1, NULL, NULL };
+        else add_cmd_item(m, &n, a, cmd_by_id(ids[j]));
+    }
+    menu_popup(a, gx, gy, m, n);
 }
 
 void menu_bar_open(app *a, int i) {

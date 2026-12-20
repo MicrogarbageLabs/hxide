@@ -1,6 +1,6 @@
 /* lang.c -- the language server in the editor (clangd, or rust-analyzer for a cargo
  * project): keeping it in step with what's typed, completion as you type, go to
- * definition, and its diagnostics. The server is optional: without it (or with
+ * definition and declaration (nav.c falls back on hxide's own index), and its diagnostics. The server is optional: without it (or with
  * HXIDE_CLANGD=none, HXIDE_RUST_ANALYZER=none) the editor works as before. */
 #define _XOPEN_SOURCE 700
 #include "hilite.h"
@@ -506,29 +506,24 @@ static int pop_on(hxu_surface *s, hxu_event *e) {
 
 /* ---- go to definition ---------------------------------------------------------------------- */
 
-void lang_goto_def(app *a) {
+int lang_goto(app *a, int decl) {
     doc *d = a->w->cur;
-    if (!a->w->lsp || !d || !d->lsp_open) { app_status(a, DIAG_WARNING, "go to definition needs %s", server(a)); return; }
+    if (!a->w->lsp || !d || !d->lsp_open) return 0;
     sync_doc(a, d);
     buf b = { 0 };
     buf_add(&b, "{", 1);
     text_doc(&b, a, d);
     buf_addf(&b, "},\"position\":{\"line\":%d,\"character\":%d}}", d->ed.cur.line, d->ed.cur.col);
-    a->w->def_id = lsp_request(a->w->lsp, "textDocument/definition", b.s);
+    a->w->def_id = lsp_request(a->w->lsp, decl ? "textDocument/declaration" : "textDocument/definition", b.s);
+    a->w->def_decl = decl;
     buf_free(&b);
+    return 1;
 }
 
 static void jump(app *a, const char *uri, int line, int col) {
     char *path = uri_to_path(uri);
     if (!path) return;
-    if (a->w->cur) {                                     /* to come back to */
-        if (a->w->nback == 32) { free(a->w->back[0].rel); memmove(a->w->back, a->w->back + 1, sizeof a->w->back[0] * 31); a->w->nback--; }
-        a->w->back[a->w->nback].rel = xstrdup(a->w->cur->rel);
-        a->w->back[a->w->nback].at = a->w->cur->ed.cur;
-        a->w->nback++;
-    }
-    app_open(a, path, line + 1);
-    if (a->w->cur && a->w->cur->ok) { ed_set_cursor(&a->w->cur->ed, (epos){ line, col }, 0); code_changed(a); }
+    nav_jump(a, path, line, col);
     free(path);
 }
 
@@ -542,7 +537,11 @@ void lang_go_back(app *a) {
 
 static void got_definition(app *a, const json *result) {
     const json *loc = result && result->type == J_ARR ? json_at(result, 0) : result;
-    if (!loc || loc->type != J_OBJ) { app_status(a, DIAG_WARNING, "no definition found"); return; }
+    if (!loc || loc->type != J_OBJ) {                  /* the server found nothing: the index may */
+        if (a->w->proj.cargo) app_status(a, DIAG_WARNING, "no definition found");
+        else nav_index_goto(a, a->w->def_decl);
+        return;
+    }
     const char *uri = json_str(json_get(loc, "uri"), json_str(json_get(loc, "targetUri"), NULL));
     const json *start = json_path(loc, json_get(loc, "uri") ? "range.start" : "targetSelectionRange.start");
     if (!uri || !start) return;

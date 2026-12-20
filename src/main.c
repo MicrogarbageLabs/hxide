@@ -6,6 +6,7 @@
 #include "dist.h"
 #include "keil.h"
 #include "proj.h"
+#include "symidx.h"
 #include "test.h"
 #include "ui/ui.h"
 
@@ -26,6 +27,8 @@ static const char *USAGE =
     "  clean [CONFIG]                        remove build/ and what hxide made in dist/ (or one config's part)\n"
     "  files                                 list the sources: src, test or excluded\n"
     "  targets                               list the project's targets (variants) and configs\n"
+    "  symbols [NAME]                        where each function, variable, type and macro is defined\n"
+    "                                        and declared (or only NAME's), from hxide's own index\n"
     "  init [NAME]                           write NAME.hxproj here\n"
     "  dist [CONFIG] [--package NAME]       make the [package]s: their targets built (release by default)\n"
     "                                        and stripped, their files, dist/packages/FOLDER/ and .tar.gz or .zip\n"
@@ -276,6 +279,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "init")) return cmd_init(argc - i, argv + i);
 
     build_opts o = { "debug", 0, 0, 0 };
+    const char *filter_name = NULL;
     const char *filter = NULL, *junit = NULL, *target = NULL, *out = NULL, *package = NULL;
     int config_given = 0, all_targets = 0;
     for (; i < argc; i++) {
@@ -289,6 +293,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--junit") && i + 1 < argc) junit = argv[++i];
         else if (!strcmp(a, "-o") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(a, "--package") && i + 1 < argc) package = argv[++i];
+        else if (a[0] != '-' && !strcmp(cmd, "symbols") && !filter_name) filter_name = a;
         else if (a[0] != '-' && !config_given) { o.config = a; config_given = 1; }
         else { fprintf(stderr, "hxide: unknown option '%s'\n", a); return usage(); }
     }
@@ -326,6 +331,24 @@ int main(int argc, char **argv) {
             for (int k = 0; k < kr.notes.n; k++) printf("note: %s\n", kr.notes.v[k]);
             keil_result_free(&kr);
         }
+    } else if (!strcmp(cmd, "symbols")) {
+        symidx x;
+        sx_init(&x);
+        fnode *tree = ftree_scan(&p, NULL);
+        sx_refresh_project(&x, &p, tree);
+        int shown = 0;
+        for (int f = 0; f < x.nfiles; f++)
+            for (int k = 0; k < x.nsyms; k++) {
+                const sym *s = &x.syms[k];
+                if (s->file != f || (filter_name && strcmp(s->name, filter_name))) continue;
+                printf("%s:%d:%d: %s %s %s\n", x.files[f].path, s->line + 1, s->col + 1, sx_kind_name(s->kind),
+                       s->def ? "def" : "decl", s->name);
+                shown++;
+            }
+        fprintf(stderr, "%d symbol%s in %d files\n", shown, shown == 1 ? "" : "s", x.nfiles);
+        if (filter_name && !shown) rc = 1;
+        ftree_free(tree);
+        sx_free(&x);
     } else if (!strcmp(cmd, "targets")) {
         for (int k = 0; k < p.targets.n; k++) {           /* each with what it builds, when that isn't the project's name */
             project q;
