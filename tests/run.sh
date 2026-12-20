@@ -206,6 +206,16 @@ EOT
     check 'echo "$out" | grep -q "^PASS    first/env"' "env = is set for the tests, over what was there: $out"
     check 'echo "$out" | grep -q "3 passed, 1 failed, 0 crashed, 0 skipped, 1 blocked" && echo "$out" | grep -q "^BLOCKED second/after_broken"' "the binaries are counted as one run: $out"
     out=$("$HX" test --filter later 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^PASS    first/doubles" && echo "$out" | grep -q "2 passed, 0 failed"' "a filter brings what it needs from another binary: $out"
+    # tests across targets, as one set: like a GPU test that needs a headless test to pass first
+    X=$T/across; mkdir -p $X/src $X/tests && cd $X
+    printf 'name = x\nkind = lib\nincdir = %s\nenv = WHO=top\n[target headless]\nexclude = tests/gpu.c\nenv = MODE=headless\n[target window]\nexclude = tests/ui.c\nenv = MODE=window\n[target win]\ncflags = -DBROKEN\nexclude = tests/\n' "$HXCI_INC" > x.hxproj
+    printf '#ifdef BROKEN\n#error not for tests\n#endif\nint one(void) { return 1; }\n' > src/x.c
+    printf '#define HXTESTS_IMPLEMENTATION\n#define HXTESTS_SUITE "ui"\n#include "hxtests.h"\n#include <stdlib.h>\n#include <string.h>\nHXTEST(surfaces) { HXCHECK_EQ_STR(getenv("MODE"), "headless"); }\nHXTESTS_MAIN()\n' > tests/ui.c
+    printf '#define HXTESTS_IMPLEMENTATION\n#define HXTESTS_SUITE "gpu"\n#include "hxtests.h"\n#include <stdlib.h>\n#include <string.h>\nHXTEST(drawn, .deps = { "ui/surfaces" }) { HXCHECK_EQ_STR(getenv("MODE"), "window"); HXCHECK_EQ_STR(getenv("WHO"), "top"); }\nHXTESTS_MAIN()\n' > tests/gpu.c
+    out=$("$HX" test -t window 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "^BLOCKED gpu/drawn (ui/surfaces isn.t in any test program built (another target.s? test --all-targets runs them together))"' "one target's test needing another's is blocked, saying why: $out"
+    out=$("$HX" test --all-targets 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^== every target.s tests, as one set" && echo "$out" | grep -q "^2 passed, 0 failed, 0 crashed, 0 skipped, 0 blocked"' "--all-targets runs every target's tests as one set, each with its env =: $out"
+    check 'echo "$out" | grep -A1 "^== win" | grep -q "^no tests" && [ ! -d build/obj/win ]' "a target with no tests isn't built for them"
+    cd $M
     printf 'env = NOEQUALS\n' >> lib.hxproj
     out=$("$HX" test 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "lib.hxproj:5: env takes NAME=VALUE"' "a bad env = is an error with its line: $out"
     cd "$C_DIR"

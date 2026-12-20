@@ -27,14 +27,16 @@ int  run_tests(const char *bin, const char *config, const char *filter, test_rep
    assert failed. Returns as run_tests. */
 int  tests_use_hxci(const strv *files);
 int  hxtests_has_main(const char *file);   /* a line starting HXTESTS_MAIN( */
-/* every binary's tests, as one set: a test may depend on one in another binary */
-int  run_hxtests(const strv *bins, const char *dir, const char *filter, test_report *r);
+/* every binary's tests, as one set: a test may depend on one in another binary. Each binary has its
+   own build/<dir>/ (its tests' files go in build/<dir>/hxci/) and env = (may be NULL). */
+typedef struct { const char *path, *dir; const strv *env; } hxbin;
+int  run_hxtests(const hxbin *bins, int nbins, const char *filter, test_report *r);
 /* One test's end, from how its process ended (a waitpid status, or -1 for
    "timed out") and its events file's text (may be NULL); fills c's status,
    message, and file and line if an assert failed. Exposed for tests. */
 void hxci_result(test_case *c, int wstatus, const char *events);
 
-/* Run the test programs under wine (its command), or natively (NULL). Under wine each timeout gets 5 s
+/* What runs Windows (.exe) test programs: wine (its command), or NULL. Under wine each timeout gets 5 s
    more for wine to start, and WINEDEBUG=-all quiets it unless it's set. */
 void tests_run_with(const char *wine);
 

@@ -88,14 +88,15 @@ int read_results(const char *jsonl, test_report *r) {
 
 /* ---- running a test program, under wine when it's a Windows one ------------------------------- */
 
-static const char *runner;          /* wine, or NULL */
-static int runner_ms;               /* added to each timeout: wine's start */
+static const char *runner;          /* what runs a .exe: wine, or NULL */
 
-void tests_run_with(const char *wine) { runner = wine; runner_ms = wine ? 5000 : 0; }
+void tests_run_with(const char *wine) { runner = wine; }
+
+static int under_wine(const char *path) { return runner && ends_with(path, ".exe"); }
 
 /* in the child: path with up to two arguments (NULL ends them early) */
 static void exec_test(const char *path, const char *a1, const char *a2) {
-    if (runner) {
+    if (under_wine(path)) {
         setenv("WINEDEBUG", "-all", 0);              /* wine's own chatter, unless asked for */
         execlp(runner, runner, path, a1, a2, (char *)NULL);
         perror(runner);
@@ -258,7 +259,8 @@ static char *capture(const char *path, const char *arg) {
 typedef struct {
     char *id, *suite, *name, *file;
     int line, ndeps, *deps;          /* indexes; -1: in no binary built */
-    const char *bin;                 /* which binary has it */
+    const char *bin, *dir;           /* which binary has it, and its build/<dir>/ */
+    const strv *env;                 /* NAME=VALUE for it (its target's env =), or NULL */
     char **dep_ids;
     long timeout_ms;
     int want, state;                 /* state: 0 not run, 1 passed, 2 failed, 3 blocked */
@@ -287,9 +289,10 @@ static void print_tail(const char *log) {
     free(t);
 }
 
-static void run_one(hxt *T, int i, const char *dir, test_case *c) {
+static void run_one(hxt *T, int i, test_case *c) {
     hxt *t = &T[i];
-    const char *bin = t->bin;
+    const char *bin = t->bin, *dir = t->dir;
+    long extra_ms = under_wine(bin) ? 5000 : 0;      /* wine's start */
     char *base = xprintf("build/%s/hxci/%s/%s", dir, t->suite, t->name);
     char *out = xprintf("%s/out", base), *log = xprintf("%s/log.txt", base), *events = xprintf("%s/events.jsonl", base);
     remove_tree(base);
@@ -305,6 +308,12 @@ static void run_one(hxt *T, int i, const char *dir, test_case *c) {
         setenv("HXCI_TEST_DIR", abs ? abs : out, 1);
         setenv("HXCI_EVENTS", events, 1);
         setenv("HXCI_ASSERT", "log", 1);
+        for (int e = 0; t->env && e < t->env->n; e++) {   /* its target's env = */
+            const char *kv = t->env->v[e], *eq = strchr(kv, '=');
+            char *name = xprintf("%.*s", (int)(eq - kv), kv);
+            setenv(name, eq + 1, 1);
+            free(name);
+        }
         for (int d = 0; d < t->ndeps; d++) {
             if (t->deps[d] < 0) continue;
             const hxt *dt = &T[t->deps[d]];
@@ -320,7 +329,7 @@ static void run_one(hxt *T, int i, const char *dir, test_case *c) {
         for (;;) {
             pid_t w = waitpid(pid, &st, WNOHANG);
             if (w == pid || (w < 0 && errno != EINTR)) break;
-            if (now_ms() - t0 > (double)(t->timeout_ms + runner_ms)) {
+            if (now_ms() - t0 > (double)(t->timeout_ms + extra_ms)) {
                 kill(pid, SIGKILL);
                 waitpid(pid, &st, 0);
                 timed_out = 1;
@@ -366,12 +375,12 @@ static void want(hxt *T, int i) {
     for (int d = 0; d < T[i].ndeps; d++) if (T[i].deps[d] >= 0) want(T, T[i].deps[d]);
 }
 
-int run_hxtests(const strv *bins, const char *dir, const char *filter, test_report *r) {
+int run_hxtests(const hxbin *bins, int nbins, const char *filter, test_report *r) {
     memset(r, 0, sizeof *r);
     hxt *T = NULL;
     int n = 0;
-    for (int b = 0; b < bins->n; b++) {                /* every binary's list, one after another */
-        const char *bin = bins->v[b];
+    for (int b = 0; b < nbins; b++) {                  /* every binary's list, one after another */
+        const char *bin = bins[b].path;
         char *path = xprintf("./%s", bin);
         char *list = capture(path, "--hxci-list");
         free(path);
@@ -397,6 +406,8 @@ int run_hxtests(const strv *bins, const char *dir, const char *filter, test_repo
         for (int i = n0; i < n; i++) {
             const json *t = json_at(tests, i - n0);
             T[i].bin = bin;
+            T[i].dir = bins[b].dir;
+            T[i].env = bins[b].env;
             T[i].suite = xstrdup(json_str(json_get(t, "suite"), bin_suite));
             T[i].name = xstrdup(json_str(json_get(t, "name"), "?"));
             T[i].id = xprintf("%s/%s", T[i].suite, T[i].name);
@@ -444,12 +455,12 @@ int run_hxtests(const strv *bins, const char *dir, const char *filter, test_repo
             if (bad >= 0 || other >= 0) {              /* blocked: says by what */
                 c.status = xstrdup("blocked");
                 c.message = bad >= 0 ? xprintf("%s %s", T[bad].id, T[bad].state == 3 ? "was blocked" : "didn't pass")
-                                     : xprintf("%s isn't in any test binary built", T[i].dep_ids[other]);
+                                     : xprintf("%s isn't in any test program built (another target's? test --all-targets runs them together)", T[i].dep_ids[other]);
                 T[i].state = 3;
                 printf("BLOCKED %s (%s)\n", T[i].id, c.message);
                 fflush(stdout);
             } else {
-                run_one(T, i, dir, &c);
+                run_one(T, i, &c);
             }
             test_add(r, &c);
             left--;

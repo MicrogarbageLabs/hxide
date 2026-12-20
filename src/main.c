@@ -100,6 +100,95 @@ static int cargo_cmd(const project *p, const char *cmd, const build_opts *o, int
     return rc ? 1 : 0;
 }
 
+/* a Windows test program: says it runs under wine, and if its path is too long for Windows */
+static void wine_note(const char *bin) {
+    if (!bin || !ends_with(bin, ".exe")) return;
+    printf("running %s under %s\n", bin, wine_cmd());
+    char abs[4096];                                    /* Windows programs can't open a path longer than 259 */
+    if (realpath(bin, abs) && strlen(abs) + 2 > 259)
+        printf("note: %s is %zu characters from /: Windows may not find it (move the project somewhere shorter)\n",
+               bin, strlen(abs) + 2);
+}
+
+/* after a test run: the failures, then what they blocked; the JUnit file. rc: the run's; returns the command's */
+static int report(const project *p, test_report *t, int rc, const char *junit) {
+    for (int pass = 0; rc >= 0 && pass < 2; pass++) {
+        if (pass ? !t->blocked : !(t->fail || t->crash)) continue;
+        printf(pass ? "\nblocked (a test they need didn't pass):\n" : "\nfailed:\n");
+        for (int k = 0; k < t->n; k++)
+            if (pass ? !strcmp(t->v[k].status, "blocked") : !strcmp(t->v[k].status, "fail") || !strcmp(t->v[k].status, "crash"))
+                printf("  %s (%s:%d): %s\n", t->v[k].name, t->v[k].file, t->v[k].line, t->v[k].message);
+    }
+    if (rc >= 0 && junit && write_junit(junit, p->name, t)) { fprintf(stderr, "hxide: can't write %s\n", junit); rc = 1; }
+    test_report_free(t);
+    return rc < 0 ? 2 : rc;
+}
+
+/* every target's tests as one set, the way hxci runs a project's test programs: each target's are built,
+   then all of them run together, so a test may depend on one in another target's program. Targets whose
+   tests aren't hxci's run on their own, as they're built. */
+static int test_all(const project *p, const build_opts *op, const char *filter, const char *junit) {
+    int nt = p->targets.n, rc = 0;
+    project *qs = xmalloc(sizeof *qs * (size_t)nt);
+    int *ok = xmalloc(sizeof *ok * (size_t)nt);
+    strv paths = { 0 }, dirs = { 0 };
+    int *of = NULL;                                    /* each program's target */
+    for (int k = 0; k < nt; k++) {
+        char err[1024];
+        ok[k] = !proj_load_target(p->file, p->targets.v[k], &qs[k], err, sizeof err);
+        if (!ok[k]) { fprintf(stderr, "hxide: %s\n", err); rc = 2; continue; }
+        printf("%s== %s\n", k ? "\n" : "", p->targets.v[k]);
+        fflush(stdout);
+        strv src = { 0 }, tst = { 0 };                 /* no tests: nothing to build for them */
+        proj_scan(&qs[k], &src, &tst, NULL);
+        int none = !tst.n;
+        sv_free(&src); sv_free(&tst);
+        if (none) { printf("no tests\n"); continue; }
+        build_opts o = *op;
+        o.tests = 1;
+        build_result r;
+        char *dir = proj_outdir(&qs[k], o.config);
+        if (build(&qs[k], &o, &r)) { fprintf(stderr, "hxide: %s didn't build\n", p->targets.v[k]); if (!rc) rc = 1; }
+        else if (!r.test_binary) printf("no tests\n");
+        else if (ends_with(r.test_binary, ".exe") && !wine_cmd()) printf("%s's tests are Windows programs: install wine to run them here\n", p->targets.v[k]);
+        else if (!r.hxci) {                            /* hxtest.h's: on its own, now */
+            wine_note(r.test_binary);
+            tests_run_with(wine_cmd());
+            test_report t;
+            strv saved = { 0 };
+            proj_env(&qs[k], &saved);
+            int r1 = report(&qs[k], &t, run_tests(r.test_binary, dir, filter, &t), NULL);
+            proj_env_restore(&saved);
+            if (r1 > rc) rc = r1;
+        } else {
+            for (int b = 0; b < r.test_binaries.n; b++) {
+                sv_push(&paths, r.test_binaries.v[b]);
+                sv_push(&dirs, dir);
+                of = xrealloc(of, sizeof *of * (size_t)paths.n);
+                of[paths.n - 1] = k;
+            }
+        }
+        free(dir);
+        build_result_free(&r);
+    }
+    if (paths.n) {
+        printf("\n== every target's tests, as one set\n");
+        for (int b = 0; b < paths.n; b++) wine_note(paths.v[b]);
+        fflush(stdout);
+        tests_run_with(wine_cmd());
+        hxbin *bins = xmalloc(sizeof *bins * (size_t)paths.n);
+        for (int b = 0; b < paths.n; b++) bins[b] = (hxbin){ paths.v[b], dirs.v[b], &qs[of[b]].env };
+        test_report t;
+        int r1 = report(p, &t, run_hxtests(bins, paths.n, filter, &t), junit);
+        if (r1 > rc) rc = r1;
+        free(bins);
+    }
+    for (int k = 0; k < nt; k++) if (ok[k]) proj_free(&qs[k]);
+    free(qs); free(ok); free(of);
+    sv_free(&paths); sv_free(&dirs);
+    return rc;
+}
+
 /* one command on one project (one target of it); 0 ok, 1 failed, 2 can't */
 static int one(project *p, const char *cmd, build_opts *op, int config_given, const char *filter, const char *junit) {
     build_opts o = *op;
@@ -149,32 +238,22 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
             printf("%s is a Windows program: install wine to run its tests here (or set HXIDE_WINE), or run them on Windows\n",
                    r.test_binary);
         } else {
-            int windows = ends_with(r.test_binary, ".exe");
-            if (windows) {
-                printf("running %s under %s\n", r.test_binary, wine_cmd());
-                char abs[4096];                           /* Windows programs can't open a path longer than 259 */
-                if (realpath(r.test_binary, abs) && strlen(abs) + 2 > 259)
-                    printf("note: %s is %zu characters from /: Windows may not find it (move the project somewhere shorter)\n",
-                           r.test_binary, strlen(abs) + 2);
-            }
-            tests_run_with(windows ? wine_cmd() : NULL);
+            for (int k = 0; k < r.test_binaries.n; k++) wine_note(r.test_binaries.v[k]);
+            if (!r.hxci) wine_note(r.test_binary);
+            tests_run_with(wine_cmd());
             test_report t;
             strv saved = { 0 };
             proj_env(p, &saved);                               /* env = in the project */
-            rc = r.hxci ? run_hxtests(&r.test_binaries, dir, filter, &t) : run_tests(r.test_binary, dir, filter, &t);
+            if (r.hxci) {
+                hxbin *bins = xmalloc(sizeof *bins * (size_t)r.test_binaries.n);
+                for (int k = 0; k < r.test_binaries.n; k++) bins[k] = (hxbin){ r.test_binaries.v[k], dir, &p->env };
+                rc = run_hxtests(bins, r.test_binaries.n, filter, &t);
+                free(bins);
+            } else {
+                rc = run_tests(r.test_binary, dir, filter, &t);
+            }
             proj_env_restore(&saved);
-            for (int pass = 0; rc >= 0 && pass < 2; pass++) {   /* the failures, then what they blocked */
-                if (pass ? !t.blocked : !(t.fail || t.crash)) continue;
-                printf(pass ? "\nblocked (a test they need didn't pass):\n" : "\nfailed:\n");
-                for (int k = 0; k < t.n; k++)
-                    if (pass ? !strcmp(t.v[k].status, "blocked") : !strcmp(t.v[k].status, "fail") || !strcmp(t.v[k].status, "crash"))
-                        printf("  %s (%s:%d): %s\n", t.v[k].name, t.v[k].file, t.v[k].line, t.v[k].message);
-            }
-            if (rc >= 0 && junit) {
-                if (write_junit(junit, p->name, &t)) { fprintf(stderr, "hxide: can't write %s\n", junit); rc = 1; }
-            }
-            if (rc < 0) rc = 2;
-            test_report_free(&t);
+            rc = report(p, &t, rc, junit);
         }
         build_result_free(&r);
     } else {
@@ -266,6 +345,8 @@ int main(int argc, char **argv) {
             for (int t = 0; t < pk->targets.n; t++) printf("%s%s", t ? ", " : " (", pk->targets.v[t]);
             printf("%s\n", pk->targets.n ? ")" : "");
         }
+    } else if (all_targets && p.targets.n && !strcmp(cmd, "test")) {
+        rc = test_all(&p, &o, filter, junit_abs ? junit_abs : junit);
     } else if (all_targets && p.targets.n && strcmp(cmd, "files")) {
         strv names = { 0 }, failed = { 0 };
         sv_append(&names, &p.targets);
