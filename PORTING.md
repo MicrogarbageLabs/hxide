@@ -13,6 +13,10 @@ When you port a project, keep the Makefile until the checks at the end pass, the
 5. Run `hxide dist`. Compare `dist/packages/*` with what `make dist` made: the file list, the modes, and a run of each program.
 6. Delete the Makefile and anything that existed only for it, such as `hxci.toml` if hxide runs the tests now. Add `build/`, `dist/`, `.hxide/` (the window's breakpoints and choices) and `.cache/` (clangd's) to `.gitignore`. A `make shots`-style goal becomes a script in `tools/` (see "Other goals"), and the README's `make` lines become `hxide` ones.
 
+**When the Makefile has to stay** (hxuml's GitHub CI runs it on Linux and macOS and publishes releases with it), add the project file beside it and keep both. hxide can't run in CI until it's on GitHub, and it doesn't build for macOS. Say in the README which one does what, and in AGENTS.md how to keep their source lists in step.
+
+**A project that keeps files of its own in `dist/`** (hxuml's `dist/README-*.txt`): hxide's builds go in `dist/<target>/` and `dist/packages/`, so add `/dist/*/` to `.gitignore`. `hxide clean` removes only those folders, not the project's own files.
+
 ## Patterns
 
 ### Sibling checkouts (`HXUI ?= ../hxui`)
