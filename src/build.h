@@ -5,6 +5,7 @@
  *   build/obj/<config>/<source path>.o     objects (and .d dependencies, .cmd commands, .log output)
  *   build/<config>/<name>-tests            the test binary
  *   build/<config>/run_tests_<name>        ... when the tests use hxci's hxtests.h
+ *   build/<config>/run_tests_<file>        ... one per test file with HXTESTS_MAIN(), if several have it
  *   build/compile_commands.json            for clangd and the editor
  *   dist/<config>/<name>                   what you ship: the program, lib<name>.a or lib<name>.so
  *
@@ -32,6 +33,8 @@ typedef struct {
     char *output;            /* dist/<config>/... ; owned */
     char *test_binary;       /* build/<config>/<name>-tests, if tests were built; owned */
     int   hxci;              /* the tests use hxci's hxtests.h (test_binary is run_tests_<name>) */
+    strv  test_binaries;     /* hxci: every test binary (the first is test_binary). One per test file
+                                with HXTESTS_MAIN(), run_tests_<file>, when there's more than one */
 } build_result;
 
 /* 0 if it all built. The project root must be the current directory. */

@@ -76,7 +76,10 @@ static int cargo_cmd(const project *p, const char *cmd, const build_opts *o, int
     bo.tests = !strcmp(cmd, "test");
     build_result r;
     test_report t;
+    strv saved = { 0 };
+    if (bo.tests) proj_env(p, &saved);                     /* env = in the project, for the tests */
     int rc = cargo_run(p, &bo, filter, &r, &t);
+    proj_env_restore(&saved);
     if (rc < 0) fprintf(stderr, "hxide: build failed\n");
     else if (!bo.tests) printf("%s: %d compiled, %d up to date%s%s\n", bo.config, r.compiled, r.up_to_date,
                                r.output ? " -> " : "", r.output ? r.output : "");
@@ -135,7 +138,10 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
             printf("%s is a Windows program: run it there, or test a target built for this machine\n", r.test_binary);
         } else {
             test_report t;
-            rc = r.hxci ? run_hxtests(r.test_binary, dir, filter, &t) : run_tests(r.test_binary, dir, filter, &t);
+            strv saved = { 0 };
+            proj_env(p, &saved);                               /* env = in the project */
+            rc = r.hxci ? run_hxtests(&r.test_binaries, dir, filter, &t) : run_tests(r.test_binary, dir, filter, &t);
+            proj_env_restore(&saved);
             for (int pass = 0; rc >= 0 && pass < 2; pass++) {   /* the failures, then what they blocked */
                 if (pass ? !t.blocked : !(t.fail || t.crash)) continue;
                 printf(pass ? "\nblocked (a test they need didn't pass):\n" : "\nfailed:\n");

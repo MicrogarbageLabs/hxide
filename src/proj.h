@@ -21,6 +21,7 @@
 //     test    = tests/**         # default: tests/** and test/**
 //     source  = ../lib/x.c       # a file from outside the folder, built in too
 //     args    = --verbose in.txt # the program's arguments when it's debugged
+//     env     = ASAN_OPTIONS=detect_leaks=0  # set for the tests and the debugged program
 //     folder  = src ../common    # what's in the project (default: the root)
 //     defines = USE_X LEVEL=2    # -D for each
 //
@@ -69,6 +70,7 @@ typedef struct {
     strv    incdirs, exclude, test;
     strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
     strv    args;            /* args = : what the program is debugged with */
+    strv    env;             /* env = NAME=VALUE ...: set for the tests and the program debugged */
     int     test_given;
     int     cargo;           /* built by cargo: Cargo.toml, or build = cargo */
     char   *manifest;        /* <root>/Cargo.toml, for a cargo project */
@@ -82,6 +84,9 @@ int  proj_load(const char *path, project *p, char *err, size_t nerr);
 /* ... with the variant `target` applied (NULL: the first, if there are any) */
 int  proj_load_target(const char *path, const char *target, project *p, char *err, size_t nerr);
 void proj_free(project *p);
+/* sets p's env = variables in this process (for what it runs); with restore, puts back what was there */
+void proj_env(const project *p, strv *saved);
+void proj_env_restore(strv *saved);
 const flagset *proj_config(const project *p, const char *cfg);   /* NULL: no such config */
 char *proj_outdir(const project *p, const char *cfg);           /* "<cfg>", or "<target>/<cfg>" */
 

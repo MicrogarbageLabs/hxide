@@ -26,7 +26,9 @@ int  run_tests(const char *bin, const char *config, const char *filter, test_rep
    where each assert failed under it, and a failure's place is where its first
    assert failed. Returns as run_tests. */
 int  tests_use_hxci(const strv *files);
-int  run_hxtests(const char *bin, const char *dir, const char *filter, test_report *r);
+int  hxtests_has_main(const char *file);   /* a line starting HXTESTS_MAIN( */
+/* every binary's tests, as one set: a test may depend on one in another binary */
+int  run_hxtests(const strv *bins, const char *dir, const char *filter, test_report *r);
 /* One test's end, from how its process ended (a waitpid status, or -1 for
    "timed out") and its events file's text (may be NULL); fills c's status,
    message, and file and line if an assert failed. Exposed for tests. */

@@ -532,7 +532,7 @@ void debug_built(app *a, int ok) {
     buf_free(&line);
     a->w->prog_out.n = 0;
     char err[512];
-    if (dbg_start(&a->w->dbg, adapter, program, &a->w->proj.args, &init, a->w->proj.root, "build/lldb-dap.log", dbg_wake, a->w, err, sizeof err))
+    if (dbg_start(&a->w->dbg, adapter, program, &a->w->proj.args, &a->w->proj.env, &init, a->w->proj.root, "build/lldb-dap.log", dbg_wake, a->w, err, sizeof err))
         app_status(a, DIAG_ERROR, "debug: %s", err);
     sv_free(&init);
     free(adapter);

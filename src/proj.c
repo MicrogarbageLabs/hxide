@@ -337,6 +337,16 @@ static int set_key(project *p, flagset *sect, int where, const char *k, char *v,
     else if (!strcmp(k, "test")) { split_words(v, &p->test); p->test_given = 1; }
     else if (!strcmp(k, "source")) split_words(v, &p->extern_src);
     else if (!strcmp(k, "args")) split_words(v, &p->args);
+    else if (!strcmp(k, "env")) {
+        strv w = { 0 };
+        split_words(v, &w);
+        for (int i = 0; i < w.n; i++) {
+            const char *eq = strchr(w.v[i], '=');
+            if (!eq || eq == w.v[i]) { int n = snprintf(err, nerr, "%s: env takes NAME=VALUE, not '%s'", at, w.v[i]); sv_free(&w); return n; }
+            sv_push(&p->env, w.v[i]);
+        }
+        sv_free(&w);
+    }
     else if (!strcmp(k, "folder")) add_folders(&p->folders, v);
     else return snprintf(err, nerr, "%s: unknown key '%s'", at, k);
     return 0;
@@ -464,6 +474,7 @@ void proj_free(project *p) {
     free(p->configs);
     sv_free(&p->targets); free(p->target); sv_free(&p->folders);
     sv_free(&p->incdirs); sv_free(&p->exclude); sv_free(&p->test); sv_free(&p->extern_src); sv_free(&p->args);
+    sv_free(&p->env);
     memset(p, 0, sizeof *p);
 }
 
@@ -493,4 +504,26 @@ char *proj_template(const char *name) {
         "\n"
         "[release]\n"
         "cflags = -O2 -DNDEBUG\n", name, name);
+}
+
+/* saved holds "NAME=old value", or "NAME" for one that wasn't set */
+void proj_env(const project *p, strv *saved) {
+    for (int i = 0; i < p->env.n; i++) {
+        const char *kv = p->env.v[i], *eq = strchr(kv, '=');
+        char *name = xprintf("%.*s", (int)(eq - kv), kv);
+        const char *old = getenv(name);
+        sv_push_own(saved, old ? xprintf("%s=%s", name, old) : xstrdup(name));
+        setenv(name, eq + 1, 1);
+        free(name);
+    }
+}
+
+void proj_env_restore(strv *saved) {
+    for (int i = saved->n - 1; i >= 0; i--) {
+        char *kv = saved->v[i], *eq = strchr(kv, '=');
+        if (!eq) { unsetenv(kv); continue; }
+        *eq = 0;
+        setenv(kv, eq + 1, 1);
+    }
+    sv_free(saved);
 }

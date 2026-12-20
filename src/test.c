@@ -143,6 +143,17 @@ int tests_use_hxci(const strv *files) {
     return 0;
 }
 
+int hxtests_has_main(const char *file) {
+    char *t = read_file(file, NULL);
+    int yes = 0;
+    for (const char *l = t; l && *l && !yes; l = strchr(l, '\n'), l = l ? l + 1 : NULL) {
+        while (*l == ' ' || *l == '\t') l++;
+        yes = starts_with(l, "HXTESTS_MAIN(");
+    }
+    free(t);
+    return yes;
+}
+
 static void set_str(char **dst, char *v) { free(*dst); *dst = v; }
 
 void hxci_result(test_case *c, int wstatus, const char *events) {
@@ -230,7 +241,8 @@ static char *capture(const char *path, const char *arg) {
 
 typedef struct {
     char *id, *suite, *name, *file;
-    int line, ndeps, *deps;          /* indexes; -1: not in this binary */
+    int line, ndeps, *deps;          /* indexes; -1: in no binary built */
+    const char *bin;                 /* which binary has it */
     char **dep_ids;
     long timeout_ms;
     int want, state;                 /* state: 0 not run, 1 passed, 2 failed, 3 blocked */
@@ -259,8 +271,9 @@ static void print_tail(const char *log) {
     free(t);
 }
 
-static void run_one(hxt *T, int i, const char *bin, const char *dir, test_case *c) {
+static void run_one(hxt *T, int i, const char *dir, test_case *c) {
     hxt *t = &T[i];
+    const char *bin = t->bin;
     char *base = xprintf("build/%s/hxci/%s/%s", dir, t->suite, t->name);
     char *out = xprintf("%s/out", base), *log = xprintf("%s/log.txt", base), *events = xprintf("%s/events.jsonl", base);
     remove_tree(base);
@@ -339,41 +352,54 @@ static void want(hxt *T, int i) {
     for (int d = 0; d < T[i].ndeps; d++) if (T[i].deps[d] >= 0) want(T, T[i].deps[d]);
 }
 
-int run_hxtests(const char *bin, const char *dir, const char *filter, test_report *r) {
+int run_hxtests(const strv *bins, const char *dir, const char *filter, test_report *r) {
     memset(r, 0, sizeof *r);
-    char *path = xprintf("./%s", bin);
-    char *list = capture(path, "--hxci-list");
-    free(path);
-    json *j = list ? json_parse(list, strlen(list)) : NULL;
-    free(list);
-    const json *tests = json_get(j, "tests");
-    if (!tests) {
-        fprintf(stderr, "hxide: %s didn't list its tests (--hxci-list)\n", bin);
-        json_free(j);
-        return -1;
-    }
-    const char *bin_suite = json_str(json_get(j, "suite"), "tests");
-    int n = json_len(tests);
-    hxt *T = xmalloc(sizeof *T * (size_t)(n ? n : 1));
-    memset(T, 0, sizeof *T * (size_t)(n ? n : 1));
-    for (int i = 0; i < n; i++) {
-        const json *t = json_at(tests, i);
-        T[i].suite = xstrdup(json_str(json_get(t, "suite"), bin_suite));
-        T[i].name = xstrdup(json_str(json_get(t, "name"), "?"));
-        T[i].id = xprintf("%s/%s", T[i].suite, T[i].name);
-        T[i].file = xstrdup(json_str(json_get(t, "file"), ""));
-        T[i].line = (int)json_num(json_get(t, "line"), 0);
-        T[i].timeout_ms = (long)json_num(json_get(t, "timeout_ms"), 60000);
-        const json *deps = json_get(t, "deps");
-        T[i].ndeps = json_len(deps);
-        T[i].deps = xmalloc(sizeof(int) * (size_t)(T[i].ndeps + 1));
-        T[i].dep_ids = xmalloc(sizeof(char *) * (size_t)(T[i].ndeps + 1));
-        for (int d = 0; d < T[i].ndeps; d++) {
-            const char *id = json_str(json_at(deps, d), "");
-            T[i].dep_ids[d] = strchr(id, '/') ? xstrdup(id) : xprintf("%s/%s", T[i].suite, id);
+    hxt *T = NULL;
+    int n = 0;
+    for (int b = 0; b < bins->n; b++) {                /* every binary's list, one after another */
+        const char *bin = bins->v[b];
+        char *path = xprintf("./%s", bin);
+        char *list = capture(path, "--hxci-list");
+        free(path);
+        json *j = list ? json_parse(list, strlen(list)) : NULL;
+        free(list);
+        const json *tests = json_get(j, "tests");
+        if (!tests) {
+            fprintf(stderr, "hxide: %s didn't list its tests (--hxci-list)\n", bin);
+            json_free(j);
+            for (int i = 0; i < n; i++) {
+                free(T[i].id); free(T[i].suite); free(T[i].name); free(T[i].file); free(T[i].deps);
+                for (int d = 0; d < T[i].ndeps; d++) free(T[i].dep_ids[d]);
+                free(T[i].dep_ids);
+            }
+            free(T);
+            return -1;
         }
+        const char *bin_suite = json_str(json_get(j, "suite"), "tests");
+        int n0 = n, nb = json_len(tests);
+        n += nb;
+        T = xrealloc(T, sizeof *T * (size_t)(n ? n : 1));
+        memset(T + n0, 0, sizeof *T * (size_t)nb);
+        for (int i = n0; i < n; i++) {
+            const json *t = json_at(tests, i - n0);
+            T[i].bin = bin;
+            T[i].suite = xstrdup(json_str(json_get(t, "suite"), bin_suite));
+            T[i].name = xstrdup(json_str(json_get(t, "name"), "?"));
+            T[i].id = xprintf("%s/%s", T[i].suite, T[i].name);
+            T[i].file = xstrdup(json_str(json_get(t, "file"), ""));
+            T[i].line = (int)json_num(json_get(t, "line"), 0);
+            T[i].timeout_ms = (long)json_num(json_get(t, "timeout_ms"), 60000);
+            const json *deps = json_get(t, "deps");
+            T[i].ndeps = json_len(deps);
+            T[i].deps = xmalloc(sizeof(int) * (size_t)(T[i].ndeps + 1));
+            T[i].dep_ids = xmalloc(sizeof(char *) * (size_t)(T[i].ndeps + 1));
+            for (int d = 0; d < T[i].ndeps; d++) {
+                const char *id = json_str(json_at(deps, d), "");
+                T[i].dep_ids[d] = strchr(id, '/') ? xstrdup(id) : xprintf("%s/%s", T[i].suite, id);
+            }
+        }
+        json_free(j);
     }
-    json_free(j);
     for (int i = 0; i < n; i++)
         for (int d = 0; d < T[i].ndeps; d++) {
             T[i].deps[d] = -1;
@@ -404,12 +430,12 @@ int run_hxtests(const char *bin, const char *dir, const char *filter, test_repor
             if (bad >= 0 || other >= 0) {              /* blocked: says by what */
                 c.status = xstrdup("blocked");
                 c.message = bad >= 0 ? xprintf("%s %s", T[bad].id, T[bad].state == 3 ? "was blocked" : "didn't pass")
-                                     : xprintf("%s is in another binary: run under hxci", T[i].dep_ids[other]);
+                                     : xprintf("%s isn't in any test binary built", T[i].dep_ids[other]);
                 T[i].state = 3;
                 printf("BLOCKED %s (%s)\n", T[i].id, c.message);
                 fflush(stdout);
             } else {
-                run_one(T, i, bin, dir, &c);
+                run_one(T, i, dir, &c);
             }
             test_add(r, &c);
             left--;

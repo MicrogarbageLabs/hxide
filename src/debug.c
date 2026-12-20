@@ -469,7 +469,7 @@ char *dbg_find_adapter(void) {
     return NULL;
 }
 
-int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const strv *init, const char *cwd,
+int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const strv *env, const strv *init, const char *cwd,
               const char *log, void (*wake)(void *), void *wake_ctx, char *err, size_t nerr) {
     if (d->r) { snprintf(err, nerr, "already debugging"); return -1; }
     char *argv[] = { (char *)adapter, NULL };
@@ -490,6 +490,8 @@ int dbg_start(dbg *d, const char *adapter, const char *program, const strv *args
     json_put_str(&b, cwd);
     buf_adds(&b, ",\"args\":[");
     for (int i = 0; args && i < args->n; i++) { if (i) buf_adds(&b, ","); json_put_str(&b, args->v[i]); }
+    buf_adds(&b, "],\"env\":[");                     /* NAME=VALUE each, added to hxide's own */
+    for (int i = 0; env && i < env->n; i++) { if (i) buf_adds(&b, ","); json_put_str(&b, env->v[i]); }
     buf_adds(&b, "],\"initCommands\":[");
     for (int i = 0; init && i < init->n; i++) { if (i) buf_adds(&b, ","); json_put_str(&b, init->v[i]); }
     buf_adds(&b, "],\"stopOnEntry\":false}");

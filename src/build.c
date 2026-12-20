@@ -151,6 +151,8 @@ static char *obj_base(const char *dir, const char *src) {
     return b.s;
 }
 
+static int j_is_test(const job *x, const strv *tests) { return sv_has(tests, x->src); }
+
 static void plan_compile(jobs_t *J, const project *p, const char *cfg, const char *dir, const char *src, int test) {
     job *x = job_add(J);
     x->src = xstrdup(src);
@@ -435,11 +437,43 @@ int build(const project *p, const build_opts *o, build_result *r) {
             tcxx |= J.v[i].cxx;
         }
         r->hxci = hxci;                                    /* hxci finds run_tests_*, and names the suite from it */
-        r->test_binary = hxci ? xprintf("build/%s/run_tests_%s%s", dir, p->name, exe_ext(p))
-                              : xprintf("build/%s/%s-tests%s", dir, p->name, exe_ext(p));
-        int linked = 0;
-        if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
-        r->linked |= linked;
+        strv roots = { 0 };                                /* hxci: test files with a main of their own */
+        for (int i = 0; hxci && i < tests.n; i++) if (hxtests_has_main(tests.v[i])) sv_push(&roots, tests.v[i]);
+        if (roots.n < 2) {                                 /* one binary: everything */
+            r->test_binary = hxci ? xprintf("build/%s/run_tests_%s%s", dir, p->name, exe_ext(p))
+                                  : xprintf("build/%s/%s-tests%s", dir, p->name, exe_ext(p));
+            int linked = 0;
+            if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
+            r->linked |= linked;
+            if (hxci) sv_push(&r->test_binaries, r->test_binary);
+        } else {                                           /* one each: its file, the others without a main, the project */
+            strv names = { 0 };
+            for (int k = 0; k < roots.n && !rc; k++) {
+                const char *slash = strrchr(roots.v[k], '/'), *base = slash ? slash + 1 : roots.v[k];
+                char *stem = xprintf("%.*s", (int)strcspn(base, "."), base);
+                if (sv_has(&names, stem)) {
+                    fprintf(stderr, "hxide: two test files make run_tests_%s: rename one (%s)\n", stem, roots.v[k]);
+                    rc = -1;
+                }
+                strv mine = { 0 };
+                for (int i = 0; i < objs.n; i++) {
+                    const job *x = NULL;
+                    for (int j = 0; j < J.n && !x; j++) if (!strcmp(J.v[j].obj, objs.v[i])) x = &J.v[j];
+                    if (x && j_is_test(x, &tests) && sv_has(&roots, x->src) && strcmp(x->src, roots.v[k])) continue;
+                    sv_push(&mine, objs.v[i]);
+                }
+                char *bin = xprintf("build/%s/run_tests_%s%s", dir, stem, exe_ext(p));
+                int linked = 0;
+                if (!rc) rc = link_one(p, cfg, dir, o, &mine, bin, 0, 0, tcxx, &linked);
+                r->linked |= linked;
+                sv_push_own(&r->test_binaries, bin);
+                sv_push_own(&names, stem);
+                sv_free(&mine);
+            }
+            r->test_binary = r->test_binaries.n ? xstrdup(r->test_binaries.v[0]) : NULL;
+            sv_free(&names);
+        }
+        sv_free(&roots);
         sv_free(&objs);
         free(mainsrc);
     }
@@ -454,5 +488,6 @@ int build(const project *p, const build_opts *o, build_result *r) {
 void build_result_free(build_result *r) {
     free(r->output);
     free(r->test_binary);
+    sv_free(&r->test_binaries);
     memset(r, 0, sizeof *r);
 }

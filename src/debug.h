@@ -77,7 +77,7 @@ char *dbg_find_adapter(void);
 /* Runs program (with args, in cwd) under the adapter; 0 if it's starting, else
    err says why. init (may be NULL) are lldb commands run first, such as loading
    Rust's formatters. log takes the adapter's stderr (may be NULL). */
-int  dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const strv *init, const char *cwd,
+int  dbg_start(dbg *d, const char *adapter, const char *program, const strv *args, const strv *env, const strv *init, const char *cwd,
                const char *log, void (*wake)(void *ctx), void *wake_ctx, char *err, size_t nerr);
 void dbg_pump(dbg *d);            /* handle what the adapter said */
 void dbg_stop(dbg *d);            /* ends the program and the adapter */

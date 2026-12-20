@@ -192,6 +192,22 @@ EOT
     check 'echo "$out" | grep -q "^TIMEOUT calc/slow"' "its own timeout: $out"
     check 'grep -q "<skipped message=\"calc/wrong didn.t pass\"/>" hx.xml' "JUnit: blocked is skipped"
     out=$("$HX" test --filter reads 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "2 passed, 0 failed"' "a filter brings what it needs: $out"
+
+    # a library's way: a test binary per file (each has HXTESTS_MAIN), a helper they share, env =
+    M=$T/multi; mkdir -p $M/src $M/tests && cd $M
+    printf 'name = lib\nkind = lib\nincdir = src %s\nenv = HX_MODE=yes ASAN_OPTIONS=detect_leaks=0\n' "$HXCI_INC" > lib.hxproj
+    printf 'int twice(int a) { return 2 * a; }\n' > src/lib.c
+    printf 'int helper(void) { return 7; }\n' > tests/helper.c
+    printf '#define HXTESTS_IMPLEMENTATION\n#include "hxtests.h"\n#include <stdlib.h>\n#include <string.h>\nint twice(int);\nint helper(void);\nHXTEST(doubles) { HXCHECK_EQ_INT(twice(helper()), 14); }\nHXTEST(env) { const char *m = getenv("HX_MODE"); HXREQUIRE(m); HXCHECK_EQ_STR(m, "yes"); }\nHXTESTS_MAIN()\n' > tests/first.c
+    printf '#define HXTESTS_IMPLEMENTATION\n#include "hxtests.h"\nint twice(int);\nHXTEST(later, .deps = { "first/doubles" }) { HXCHECK_EQ_INT(twice(0), 0); }\nHXTEST(broken) { HXCHECK_EQ_INT(twice(1), 3); }\nHXTEST(after_broken, .deps = { "broken" }) { HXCHECK(1); }\nHXTESTS_MAIN()\n' > tests/second.c
+    out=$(HX_MODE=no "$HX" test 2>&1); rc=$?
+    check '[ $rc -eq 1 ] && [ -x build/debug/run_tests_first ] && [ -x build/debug/run_tests_second ] && [ ! -e build/debug/run_tests_lib ]' "a test file with HXTESTS_MAIN is a binary of its own (got $rc): $out"
+    check 'echo "$out" | grep -q "^PASS    first/doubles" && echo "$out" | grep -q "^PASS    second/later"' "a helper file is in every binary, and a dependency in another binary runs first: $out"
+    check 'echo "$out" | grep -q "^PASS    first/env"' "env = is set for the tests, over what was there: $out"
+    check 'echo "$out" | grep -q "3 passed, 1 failed, 0 crashed, 0 skipped, 1 blocked" && echo "$out" | grep -q "^BLOCKED second/after_broken"' "the binaries are counted as one run: $out"
+    out=$("$HX" test --filter later 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^PASS    first/doubles" && echo "$out" | grep -q "2 passed, 0 failed"' "a filter brings what it needs from another binary: $out"
+    printf 'env = NOEQUALS\n' >> lib.hxproj
+    out=$("$HX" test 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "lib.hxproj:5: env takes NAME=VALUE"' "a bad env = is an error with its line: $out"
     cd "$C_DIR"
 else
     echo "run.sh: no hxtests.h (set HXCI_INCLUDE), so the hxci checks are skipped"

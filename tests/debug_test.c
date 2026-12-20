@@ -63,10 +63,12 @@ TEST(debugs_a_program) {
     dbg_init(&d, notify, NULL);
     dbg_bp_toggle(&d, src, 4);
     dbg_watch_add(&d, "*n + 100");
-    strv args = { 0 };
+    dbg_watch_add(&d, "(int)((char *)getenv(\"HX_DBG\"))[0]");   /* env = reaches the program: 'y' */
+    strv args = { 0 }, env = { 0 };
     sv_push(&args, "hello world");
+    sv_push(&env, "HX_DBG=yes");
     char err[256];
-    REQUIRE(dbg_start(&d, adapter, exe, &args, NULL, dir, NULL, NULL, NULL, err, sizeof err) == 0);
+    REQUIRE(dbg_start(&d, adapter, exe, &args, &env, NULL, dir, NULL, NULL, NULL, err, sizeof err) == 0);
 
     /* stopped in bump, called from main */
     WAIT(&d, SETTLED(&d) && d.nframes >= 2 && d.frames[0]->nkids);
@@ -79,6 +81,7 @@ TEST(debugs_a_program) {
     CHECK(d.frames[0]->open && !d.frames[1]->open);          /* the top one is open */
     CHECK(kid(d.frames[0], "n") && kid(d.frames[0], "p"));
     CHECK_STR(d.watches[0]->value, "100");
+    CHECK_STR(d.watches[1]->value, "121");
 
     /* open main, and what p points at */
     dbg_toggle(&d, d.frames[1]);
@@ -111,10 +114,10 @@ TEST(debugs_a_program) {
     /* a watch in another frame */
     dbg_watch_add(&d, "where.x * 2");
     WAIT(&d, SETTLED(&d));
-    CHECK(strstr(d.watches[1]->value, "where") != NULL || strstr(d.watches[1]->value, "error") != NULL);   /* not in bump */
+    CHECK(strstr(d.watches[2]->value, "where") != NULL || strstr(d.watches[2]->value, "error") != NULL);   /* not in bump */
     dbg_select(&d, 1);
     WAIT(&d, SETTLED(&d));
-    CHECK_STR(d.watches[1]->value, "22");
+    CHECK_STR(d.watches[2]->value, "22");
 
     /* off the breakpoint, and on to the end */
     dbg_bp_toggle(&d, src, 4);
@@ -127,7 +130,7 @@ TEST(debugs_a_program) {
     CHECK(states >= 3);
 
     dbg_free(&d);
-    sv_free(&args);
+    sv_free(&args); sv_free(&env);
     free(main_key);
     buf_free(&out);
     char *rm = xprintf("rm -rf '%s'", dir);
@@ -139,7 +142,7 @@ TEST(an_adapter_that_is_not_there) {
     dbg d;
     dbg_init(&d, notify, NULL);
     char err[256];
-    REQUIRE(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) == 0);
+    REQUIRE(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, NULL, NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) == 0);
     WAIT(&d, d.state == DBG_OFF);
     dbg_free(&d);
 }
