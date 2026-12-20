@@ -213,7 +213,7 @@ static int load_target(const char *proj_file, const char *target, const char *co
     if (!cfg) { snprintf(err, nerr, "%s has no config '%s'", q.name, config); proj_free(&q); return -1; }
     memset(t, 0, sizeof *t);
     t->name = xstrdup(target ? target : q.name);
-    t->outname = esc(q.name);
+    t->outname = esc(q.output);
     t->lib = !strcmp(q.kind, "lib");
     if (!strcmp(q.kind, "shared")) note(r, xstrdup("kind = shared: µVision makes programs and libraries; exported as a program"));
 

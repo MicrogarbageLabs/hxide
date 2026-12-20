@@ -416,9 +416,9 @@ int build(const project *p, const build_opts *o, build_result *r) {
     if (!rc && nmain) {
         strv objs = { 0 };
         for (int i = 0; i < nmain; i++) sv_push(&objs, J.v[i].obj);
-        r->output = is_lib ? xprintf("dist/%s/lib%s.a", dir, p->name)
-                  : is_shared ? xprintf("dist/%s/lib%s.so", dir, p->name)
-                  : xprintf("dist/%s/%s%s", dir, p->name, exe_ext(p));
+        r->output = is_lib ? xprintf("dist/%s/lib%s.a", dir, p->output)
+                  : is_shared ? xprintf("dist/%s/lib%s.so", dir, p->output)
+                  : xprintf("dist/%s/%s%s", dir, p->output, exe_ext(p));
         rc = link_one(p, cfg, dir, o, &objs, r->output, is_lib, is_shared, any_cxx, &r->linked);
         sv_free(&objs);
     } else if (!rc && !nmain) {

@@ -223,10 +223,19 @@ int main(int argc, char **argv) {
             keil_result_free(&kr);
         }
     } else if (!strcmp(cmd, "targets")) {
-        for (int k = 0; k < p.targets.n; k++) printf("target   %s%s\n", p.targets.v[k], k ? "" : "  (the default)");
+        for (int k = 0; k < p.targets.n; k++) {           /* each with what it builds, when that isn't the project's name */
+            project q;
+            if (proj_load_target(p.file, p.targets.v[k], &q, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); rc = 2; break; }
+            char what[300] = "";
+            if (strcmp(q.output, q.name) || strcmp(q.kind, "exe"))
+                snprintf(what, sizeof what, " -> %s%s%s", !strcmp(q.kind, "exe") ? "" : "lib", q.output,
+                         !strcmp(q.kind, "lib") ? ".a" : !strcmp(q.kind, "shared") ? ".so" : "");
+            printf("target   %s%s%s\n", p.targets.v[k], what, k ? "" : "  (the default)");
+            proj_free(&q);
+        }
         for (int k = 0; k < p.nconfigs; k++) printf("config   %s\n", p.configs[k].name);
     } else if (all_targets && p.targets.n && strcmp(cmd, "files")) {
-        strv names = { 0 };
+        strv names = { 0 }, failed = { 0 };
         sv_append(&names, &p.targets);
         for (int k = 0; k < names.n && rc != 2; k++) {
             project q;
@@ -235,12 +244,18 @@ int main(int argc, char **argv) {
             fflush(stdout);
             char *jt = junit ? xprintf("%s.%s.xml", junit_abs ? junit_abs : junit, names.v[k]) : NULL;
             int r1 = one(&q, cmd, &o, config_given, filter, jt);
+            if (r1) sv_push(&failed, names.v[k]);
             if (r1 && !rc) rc = r1;
             if (r1 == 2) rc = 2;
             free(jt);
             proj_free(&q);
         }
-        sv_free(&names);
+        if (names.n > 1 && strcmp(cmd, "clean")) {       /* the end of a long run: how it went, all told */
+            printf("\n%d of %d targets %s", names.n - failed.n, names.n, !strcmp(cmd, "test") ? "passed" : "built");
+            for (int k = 0; k < failed.n; k++) printf("%s%s", k ? ", " : "; not: ", failed.v[k]);
+            printf("\n");
+        }
+        sv_free(&names); sv_free(&failed);
     } else {
         rc = one(&p, cmd, &o, config_given, filter, junit_abs ? junit_abs : junit);
     }

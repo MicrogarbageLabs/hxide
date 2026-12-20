@@ -262,6 +262,33 @@ cp thermostat.uvprojx keil1; "$HX" keil >/dev/null 2>&1; check 'cmp -s keil1 the
 out=$("$HX" keil -o keil/thermo.uvprojx 2>&1); check '[ $? -eq 0 ] && grep -q "<FilePath>..\\\\src\\\\thermo.c</FilePath>" keil/thermo.uvprojx' "-o elsewhere: paths relative to it: $out"
 cd "$C_DIR"
 
+# ---- several programs from one project: targets with names of their own -----------------
+P=$T/programs; mkdir -p $P/src && cd $P
+cat > uml.hxproj <<'EOT'
+name    = uml
+exclude = src/gui.c
+[target editor]
+exclude = !src/gui.c
+[target cli]
+name    = uml-cli
+defines = NO_GUI
+[target core]
+name    = umlcore
+kind    = lib
+exclude = src/main.c
+EOT
+printf 'int engine(void) { return 4; }\n' > src/engine.c
+printf 'int gui(void) { return 1; }\n' > src/gui.c
+printf '#include <stdio.h>\nint engine(void);\nint gui(void);\nint main(void) {\n#ifdef NO_GUI\n    printf("cli %%d\\n", engine());\n#else\n    printf("editor %%d\\n", engine() + gui());\n#endif\n    return 0;\n}\n' > src/main.c
+out=$("$HX" targets 2>&1); check 'echo "$out" | grep -q "^target   editor  (the default)" && echo "$out" | grep -q "^target   cli -> uml-cli$" && echo "$out" | grep -q "^target   core -> libumlcore.a$"' "targets shows what each builds: $out"
+out=$("$HX" build release --all-targets 2>&1); check '[ $? -eq 0 ] && [ "$(dist/editor/release/uml)" = "editor 5" ] && [ "$(dist/cli/release/uml-cli)" = "cli 4" ] && [ -f dist/core/release/libumlcore.a ]' "a target's name = names its program: $out"
+check 'echo "$out" | grep -q "^3 of 3 targets built$"' "an all-targets build ends with how it went: $out"
+printf 'int gui(void) { return }\n' > src/gui.c
+out=$("$HX" build --all-targets 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "^2 of 3 targets built; not: editor$"' "... and names the targets that failed: $out"
+printf '[target bad]\nname = a/b\n' >> uml.hxproj
+out=$("$HX" targets 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "uml.hxproj:13: .a/b. can.t name a program"' "a program's name can't be a path: $out"
+cd "$C_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 

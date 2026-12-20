@@ -464,7 +464,7 @@ void debug_start(app *a) {
 static char *program_of(app *a) {
     const project *p = &a->w->proj;
     if (!p->cargo) {
-        char *dir = proj_outdir(p, a->w->config), *rel = xprintf("dist/%s/%s", dir, p->name);
+        char *dir = proj_outdir(p, a->w->config), *rel = xprintf("dist/%s/%s", dir, p->output);
         free(dir);
         return rel;
     }

@@ -26,18 +26,20 @@
 enum { TOP = 1, TGT = 2, CFG = 4 };
 
 static const struct { const char *key, *label, *hint; int where; } KEYS[] = {
+    { "name",     "Program name",      "what's built is called this",                  TOP | TGT },
     { "defines",  "Defines",           "NAME or NAME=VALUE, a space between",         TOP | TGT | CFG },
     { "incdir",   "Include folders",   "folders, from the project's root",            TOP | TGT },
     { "cflags",   "C and C++ flags",   "-Wall -O2 ...",                               TOP | TGT | CFG },
     { "cxxflags", "C++ only flags",    "-fno-exceptions ...",                         TOP | TGT | CFG },
     { "ldflags",  "Link flags",        "-static -Wl,... ",                            TOP | TGT | CFG },
     { "libs",     "Libraries",         "m pthread (each one is -l)",                  TOP | TGT | CFG },
-    { "std.c",    "C standard",        "c17",                                         TOP | TGT },
+    { "std.c",    "C standard",        "c99, c17 ...",                                         TOP | TGT },
     { "std.cxx",  "C++ standard",      "c++20",                                       TOP | TGT },
     { "cc",       "C compiler",        "clang, gcc, x86_64-w64-mingw32-gcc ...",      TOP | TGT },
     { "cxx",      "C++ compiler",      "clang++, g++ ...",                            TOP | TGT },
     { "kind",     "Kind",              "exe, lib (static) or shared",                 TOP | TGT },
     { "args",     "Program arguments", "what the program is given when it's debugged", TOP | TGT },
+    { "env",      "Environment",       "NAME=VALUE ... for the tests and the program debugged", TOP | TGT },
 };
 #define NKEYS ((int)(sizeof KEYS / sizeof KEYS[0]))
 
@@ -85,7 +87,7 @@ static void layout(app *a) {
         const char *top = value_of(0, k);
         if (O.sc[O.cur].kind == TGT && *top) {
             int list = strcmp(KEYS[k].key, "std.c") && strcmp(KEYS[k].key, "std.cxx") && strcmp(KEYS[k].key, "cc")
-                    && strcmp(KEYS[k].key, "cxx") && strcmp(KEYS[k].key, "kind");
+                    && strcmp(KEYS[k].key, "cxx") && strcmp(KEYS[k].key, "kind") && strcmp(KEYS[k].key, "name");
             snprintf(O.hints[k], sizeof O.hints[k], "%s: %s", list ? "adds to the whole project's" : "the whole project's", top);
             O.f[k].hint = O.hints[k];
         } else O.f[k].hint = KEYS[k].hint;

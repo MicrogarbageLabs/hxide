@@ -317,6 +317,11 @@ static int set_key(project *p, flagset *sect, int where, const char *k, char *v,
     else if (!strcmp(k, "defines")) split_words(v, &sect->defines);
     else if (where == S_CONFIG) return snprintf(err, nerr, "%s: only cflags, cxxflags, ldflags, libs and defines go in a config", at);
     else if (!strcmp(k, "name") || !strcmp(k, "build")) {
+        if (where == S_TARGET && !strcmp(k, "name")) {     /* a target's program has a name of its own */
+            if (!good_name(v)) return snprintf(err, nerr, "%s: '%s' can't name a program (letters, digits, _ - . +)", at, v);
+            set_str(&p->output, v);
+            return 0;
+        }
         if (where == S_TARGET) return snprintf(err, nerr, "%s: %s is the whole project's, not a target's", at, k);
         if (!strcmp(k, "name")) set_str(&p->name, v);
         else if (!strcmp(v, "cargo")) p->cargo = 1;
@@ -450,6 +455,7 @@ int proj_load_target(const char *path, const char *want, project *p, char *err, 
         p->name = xprintf("%.*s", (int)(strlen(b) - strlen(".hxproj")), b);
     }
 defaults:
+    if (!p->output) p->output = xstrdup(p->name);
     if (!p->kind) p->kind = xstrdup("exe");
     if (!p->std_c) p->std_c = xstrdup("c17");
     if (!p->std_cxx) p->std_cxx = xstrdup("c++20");
@@ -467,7 +473,7 @@ defaults:
 static void flags_free(flagset *f) { sv_free(&f->cflags); sv_free(&f->cxxflags); sv_free(&f->ldflags); sv_free(&f->libs); sv_free(&f->defines); }
 
 void proj_free(project *p) {
-    free(p->root); free(p->file); free(p->name); free(p->kind); free(p->main);
+    free(p->root); free(p->file); free(p->name); free(p->output); free(p->kind); free(p->main);
     free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar); free(p->manifest);
     flags_free(&p->base);
     for (int i = 0; i < p->nconfigs; i++) { free(p->configs[i].name); flags_free(&p->configs[i].f); }

@@ -44,6 +44,9 @@
 //     exclude = src/pro/**
 //     [target pro]
 //     defines = WIDGET_PRO
+//     [target pro-cli]           # another program from the same sources
+//     name    = widget-cli       # its own name: dist/pro-cli/<config>/widget-cli
+//     defines = WIDGET_PRO NO_GUI
 //
 // With targets, each builds into its own folders: build/obj/<target>/<config>/,
 // dist/<target>/<config>/. Loading a project picks one; the first is the default.
@@ -60,6 +63,7 @@ typedef struct {
     char   *root;            /* absolute, no trailing slash */
     char   *file;            /* the project file, absolute */
     char   *name, *kind, *main, *std_c, *std_cxx;
+    char   *output;          /* what's built is called this: the target's name =, else the project's name */
     char   *cc, *cxx, *ar;   /* compilers: the file's (or its target's), else HXIDE_CC/CXX/AR, else clang, clang++, ar */
     flagset base;
     pconfig *configs;        /* debug, release, then [config NAME]s in the file's order */

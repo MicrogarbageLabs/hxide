@@ -124,7 +124,8 @@ TEST(bad_project_files_say_where) {
         { "[profile]\n", "unknown section [profile]" },
         { "just words\n", ":1: expected key = value" },
         { "[config size]\nkind = lib\n", ":2: only cflags, cxxflags, ldflags, libs and defines go in a config" },
-        { "[target a]\nname = x\n", ":2: name is the whole project's" },
+        { "[target a]\nbuild = cargo\n", ":2: build is the whole project's" },
+        { "[target a]\nname = a/b\n", ":2: 'a/b' can't name a program" },
         { "[target a b]\n", "'a b' can't name a target" },
         { "[target a]\n[target a]\n", ":2: [target a] again" },
         { "[target a]\ncolour = red\n", ":2: unknown key 'colour'" },   /* checked though it isn't the one loaded */
