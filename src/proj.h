@@ -48,6 +48,14 @@
 //     name    = widget-cli       # its own name: dist/pro-cli/<config>/widget-cli
 //     defines = WIDGET_PRO NO_GUI
 //
+//     [package linux]            # what `hxide dist` makes: dist/packages/<folder>/ and its archive
+//     targets = basic pro        # their programs, built (release) and stripped
+//     files   = fonts LICENSE packaging/README-linux.txt -> README.txt
+//     folder  = widget-linux-x86_64     # default: <name>-<package>
+//     archive = tar.gz           # tar.gz, zip or none; default zip if a program is a Windows one
+//     crlf    = *.txt            # Windows line ends for these (in the package)
+//     strip   = no               # keep the symbols
+//
 // With targets, each builds into its own folders: build/obj/<target>/<config>/,
 // dist/<target>/<config>/. Loading a project picks one; the first is the default.
 // Keys that take lists may repeat; each line adds to the list.
@@ -58,6 +66,17 @@
 
 typedef struct { strv cflags, cxxflags, ldflags, libs, defines; int given; } flagset;
 typedef struct { char *name; flagset f; } pconfig;
+
+/* [package NAME]: what `hxide dist` hands out -- a folder and an archive of it */
+typedef struct {
+    char *name;
+    strv  targets;     /* targets = : whose programs (or libraries) go in, built and stripped; none: the project's */
+    strv  files;       /* files = : pairs, from (the root's) and to (in the package); "a -> b" renames */
+    strv  crlf;        /* crlf = : patterns of files in the package given Windows line ends */
+    char *archive;     /* archive = tar.gz | zip | none; NULL: zip when a program is a Windows one, else tar.gz */
+    char *folder;      /* folder = : its name, and its archive's; NULL: <project>-<package> */
+    int   nostrip;     /* strip = no */
+} ppackage;
 
 typedef struct {
     char   *root;            /* absolute, no trailing slash */
@@ -75,6 +94,8 @@ typedef struct {
     strv    extern_src;      /* source = : files outside the root, as written (relative to it) */
     strv    args;            /* args = : what the program is debugged with */
     strv    env;             /* env = NAME=VALUE ...: set for the tests and the program debugged */
+    ppackage *packages;      /* [package NAME]s, in order */
+    int     npackages;
     int     test_given;
     int     cargo;           /* built by cargo: Cargo.toml, or build = cargo */
     char   *manifest;        /* <root>/Cargo.toml, for a cargo project */

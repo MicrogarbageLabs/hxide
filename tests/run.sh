@@ -289,6 +289,53 @@ printf '[target bad]\nname = a/b\n' >> uml.hxproj
 out=$("$HX" targets 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "uml.hxproj:13: .a/b. can.t name a program"' "a program's name can't be a path: $out"
 cd "$C_DIR"
 
+# ---- packages: hxide dist ---------------------------------------------------------------------------
+cd $P && printf 'int gui(void) { return 1; }\n' > src/gui.c && sed -i '/^\[target bad\]/,$d' uml.hxproj
+mkdir -p fonts docs && printf 'font' > fonts/a.ttf && printf 'one\ntwo\r\n' > docs/README-linux.txt && cp docs/README-linux.txt docs/README-windows.txt
+cat >> uml.hxproj <<'EOT'
+
+[package linux]
+targets = editor cli
+files   = fonts docs/README-linux.txt -> README.txt
+folder  = uml-linux-x86_64
+
+[package src]
+files   = src
+archive = none
+EOT
+out=$("$HX" targets 2>&1); check 'echo "$out" | grep -q "^package  linux: uml-linux-x86_64 (editor, cli)$" && echo "$out" | grep -q "^package  src: uml-src$"' "targets lists the packages: $out"
+out=$("$HX" dist --package linux 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^package linux: dist/packages/uml-linux-x86_64/ (4 files, .*) and dist/packages/uml-linux-x86_64.tar.gz"' "dist makes a package's folder and archive: $out"
+check '[ "$(dist/packages/uml-linux-x86_64/uml)" = "editor 5" ] && [ "$(dist/packages/uml-linux-x86_64/uml-cli)" = "cli 4" ] && [ -f dist/editor/release/uml ] && [ ! -d dist/editor/debug ]' "its programs, built in release"
+check 'file dist/packages/uml-linux-x86_64/uml | grep -q ", stripped" && echo "$out" | grep -q "^cli: uml-cli (stripped)"' "and stripped: $(file dist/packages/uml-linux-x86_64/uml)"
+check '[ -f dist/packages/uml-linux-x86_64/fonts/a.ttf ] && [ "$(cat dist/packages/uml-linux-x86_64/README.txt)" = "$(cat docs/README-linux.txt)" ]' "a folder copied whole, a file under a new name"
+check '[ "$(tar tzf dist/packages/uml-linux-x86_64.tar.gz | LC_ALL=C sort | tr "\n" " ")" = "uml-linux-x86_64/ uml-linux-x86_64/README.txt uml-linux-x86_64/fonts/ uml-linux-x86_64/fonts/a.ttf uml-linux-x86_64/uml uml-linux-x86_64/uml-cli " ]' "the archive holds the folder: $(tar tzf dist/packages/uml-linux-x86_64.tar.gz | tr '\n' ' ')"
+out=$("$HX" dist 2>&1); check '[ $? -eq 0 ] && [ -f dist/packages/uml-src/src/main.c ] && [ ! -e dist/packages/uml-src.tar.gz ] && echo "$out" | grep -q "^2 of 2 packages made$"' "archive = none, and every package in turn: $out"
+if command -v x86_64-w64-mingw32-gcc >/dev/null && command -v zip >/dev/null; then
+    cat >> uml.hxproj <<'EOT'
+[target win]
+cc      = x86_64-w64-mingw32-gcc
+defines = NO_GUI
+ldflags = -static
+[package windows]
+targets = win
+files   = fonts docs/README-windows.txt -> README.txt
+crlf    = *.txt
+EOT
+    out=$("$HX" dist --package windows 2>&1); check '[ $? -eq 0 ] && [ -f dist/packages/uml-windows.zip ] && unzip -l dist/packages/uml-windows.zip | grep -q "uml-windows/uml.exe"' "a Windows build makes a .zip: $out"
+    check 'file dist/packages/uml-windows/uml.exe | grep -q "PE32+.*stripped" || x86_64-w64-mingw32-objdump -h dist/packages/uml-windows/uml.exe | grep -qv debug_info' "stripped by MinGW's strip: $(file dist/packages/uml-windows/uml.exe)"
+    check '[ "$(od -An -c dist/packages/uml-windows/README.txt | tr -s " ")" = " o n e \r \n t w o \r \n" ]' "crlf = gives Windows line ends, once: $(od -An -c dist/packages/uml-windows/README.txt)"
+else
+    echo "run.sh: no MinGW-w64 or zip, so the Windows package is skipped"
+fi
+printf '[package clash]\ntargets = editor editor\n' >> uml.hxproj
+out=$("$HX" dist --package clash 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "editor and editor both build uml; give one a name = of its own"' "two programs of one name in a package: $out"
+out=$("$HX" dist --package nope 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "no \[package nope\] (it has linux, src"' "an unknown package is named, with the ones there are: $out"
+printf '[package lost]\ntargets = cli\nfiles = nowhere.txt\n' >> uml.hxproj
+out=$("$HX" dist --package lost 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "\[package lost\]: nowhere.txt isn.t there"' "a missing file is named: $out"
+printf '[package bad]\ncolour = red\n' >> uml.hxproj
+out=$("$HX" targets 2>&1); check '[ $? -eq 2 ] && echo "$out" | grep -q "a package takes targets, files, folder, archive, crlf and strip, not .colour."' "a package's unknown key: $out"
+cd "$C_DIR"
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 

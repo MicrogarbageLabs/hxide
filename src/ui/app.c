@@ -321,6 +321,11 @@ static void drain_in(app *a) {
         if (tb) snprintf(blocked, sizeof blocked, ", %d blocked", tb);
         app_status(a, DIAG_ERROR, "%s %s: %d failed%s%s, %d passed", what, app_cfg_label(a), tf + tc, tc ? " or crashed" : "", blocked, tp);
     }
+    else if (status == 0 && !strcmp(what, "dist")) {
+        int made = 0;
+        for (int i = 0; i < a->w->nout; i++) made += starts_with(a->w->out[i].text, "package ");
+        app_status(a, DIAG_OK, "%d package%s made in dist/packages", made, made == 1 ? "" : "s");
+    }
     else if (status == 0 && !strcmp(what, "keil")) {        /* "wrote /x/y.uvprojx: a, b (debug's flags)" */
         const char *said = NULL;
         for (int i = 0; i < a->w->nout && !said; i++)
@@ -354,7 +359,8 @@ void app_run(app *a, const char *cmd) {
     a->w->all_targets = 0;
     const char *argv[12];
     int n = 0;
-    argv[n++] = "hxide"; argv[n++] = "-p"; argv[n++] = a->w->proj.file; argv[n++] = cmd; argv[n++] = a->w->config;
+    argv[n++] = "hxide"; argv[n++] = "-p"; argv[n++] = a->w->proj.file; argv[n++] = cmd;
+    argv[n++] = !strcmp(cmd, "dist") ? "release" : a->w->config;   /* what's handed out is a release build */
     if (all) argv[n++] = "--all-targets";
     else if (a->w->proj.target) { argv[n++] = "-t"; argv[n++] = a->w->proj.target; }
     argv[n] = NULL;

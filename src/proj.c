@@ -306,7 +306,48 @@ static void add_folders(strv *out, const char *v) {
     sv_free(&w);
 }
 
-enum { S_BASE, S_CONFIG, S_TARGET };
+enum { S_BASE, S_CONFIG, S_TARGET, S_PACKAGE };
+
+/* one key of a [package] section */
+static int set_package_key(ppackage *k, const char *key, char *v, char *err, size_t nerr, const char *at) {
+    if (!strcmp(key, "targets")) split_words(v, &k->targets);
+    else if (!strcmp(key, "crlf")) split_words(v, &k->crlf);
+    else if (!strcmp(key, "files")) {                /* a b -> c d: a as itself, b as c, d as itself */
+        strv w = { 0 };
+        split_words(v, &w);
+        for (int i = 0; i < w.n; i++) {
+            if (!strcmp(w.v[i], "->")) { sv_free(&w); return snprintf(err, nerr, "%s: '->' goes between a file and its new name", at); }
+            const char *from = w.v[i], *to;
+            if (i + 2 < w.n && !strcmp(w.v[i + 1], "->")) { to = w.v[i + 2]; i += 2; }
+            else if (i + 1 < w.n && !strcmp(w.v[i + 1], "->")) { sv_free(&w); return snprintf(err, nerr, "%s: '->' goes between a file and its new name", at); }
+            else { size_t n = strlen(from); while (n > 1 && from[n - 1] == '/') n--; const char *s = from + n; while (s > from && s[-1] != '/') s--; to = s; }
+            char *t = xstrdup(to);
+            size_t n = strlen(t);
+            while (n > 1 && t[n - 1] == '/') t[--n] = 0;
+            if (t[0] == '/' || !strcmp(t, "..") || starts_with(t, "../") || strstr(t, "/../") || !*t || !strcmp(t, ".")) {
+                int r = snprintf(err, nerr, "%s: '%s' isn't a place in the package", at, to);
+                free(t); sv_free(&w); return r;
+            }
+            sv_push(&k->files, from);
+            sv_push_own(&k->files, t);
+        }
+        sv_free(&w);
+    }
+    else if (!strcmp(key, "archive")) {
+        if (strcmp(v, "tar.gz") && strcmp(v, "zip") && strcmp(v, "none")) return snprintf(err, nerr, "%s: archive is tar.gz, zip or none", at);
+        set_str(&k->archive, v);
+    }
+    else if (!strcmp(key, "folder")) {
+        if (!*v || strchr(v, '/') || !strcmp(v, ".") || !strcmp(v, "..")) return snprintf(err, nerr, "%s: '%s' can't name a folder", at, v);
+        set_str(&k->folder, v);
+    }
+    else if (!strcmp(key, "strip")) {
+        if (strcmp(v, "yes") && strcmp(v, "no")) return snprintf(err, nerr, "%s: strip is yes or no", at);
+        k->nostrip = !strcmp(v, "no");
+    }
+    else return snprintf(err, nerr, "%s: a package takes targets, files, folder, archive, crlf and strip, not '%s'", at, key);
+    return 0;
+}
 
 /* one key = value line, into p (a target's: into p too, as it's the one loaded) */
 static int set_key(project *p, flagset *sect, int where, const char *k, char *v, char *err, size_t nerr, const char *at) {
@@ -400,12 +441,23 @@ int proj_load_target(const char *path, const char *want, project *p, char *err, 
             const char *word = NULL;
             if (!strncmp(name, "config", 6) && (name[6] == ' ' || name[6] == '\t')) word = "config";
             else if (!strncmp(name, "target", 6) && (name[6] == ' ' || name[6] == '\t')) word = "target";
-            if (word) name = trim(name + 6);
+            else if (!strncmp(name, "package", 7) && (name[7] == ' ' || name[7] == '\t')) word = "package";
+            if (word) name = trim(name + strlen(word));
             if (!word && strcmp(name, "debug") && strcmp(name, "release")) {
-                bad = snprintf(err, nerr, "%s: unknown section [%s] (debug, release, config NAME or target NAME)", at, name);
+                bad = snprintf(err, nerr, "%s: unknown section [%s] (debug, release, config NAME, target NAME or package NAME)", at, name);
                 break;
             }
             if (!good_name(name)) { bad = snprintf(err, nerr, "%s: '%s' can't name a %s (letters, digits, _ - . +)", at, name, word ? word : "config"); break; }
+            if (word && !strcmp(word, "package")) {
+                for (int i = 0; i < p->npackages; i++)
+                    if (!strcmp(p->packages[i].name, name)) { bad = snprintf(err, nerr, "%s: [package %s] again", at, name); break; }
+                if (bad) break;
+                p->packages = xrealloc(p->packages, sizeof *p->packages * (size_t)(p->npackages + 1));
+                memset(&p->packages[p->npackages], 0, sizeof *p->packages);
+                p->packages[p->npackages++].name = xstrdup(name);
+                where = S_PACKAGE;
+                continue;
+            }
             if (word && !strcmp(word, "target")) {
                 if (sv_has(&p->targets, name)) { bad = snprintf(err, nerr, "%s: [target %s] again", at, name); break; }
                 sv_push(&p->targets, name);
@@ -427,7 +479,8 @@ int proj_load_target(const char *path, const char *want, project *p, char *err, 
         char *eq = strchr(s, '=');
         if (!eq) { bad = snprintf(err, nerr, "%s: expected key = value", at); break; }
         *eq = 0;
-        bad = set_key(into, sect, where, trim(s), trim(eq + 1), err, nerr, at);
+        bad = where == S_PACKAGE ? set_package_key(&p->packages[p->npackages - 1], trim(s), trim(eq + 1), err, nerr, at)
+                                 : set_key(into, sect, where, trim(s), trim(eq + 1), err, nerr, at);
     }
     proj_free(&other);
     free(text);
@@ -473,6 +526,12 @@ defaults:
 static void flags_free(flagset *f) { sv_free(&f->cflags); sv_free(&f->cxxflags); sv_free(&f->ldflags); sv_free(&f->libs); sv_free(&f->defines); }
 
 void proj_free(project *p) {
+    for (int i = 0; i < p->npackages; i++) {
+        ppackage *k = &p->packages[i];
+        free(k->name); free(k->archive); free(k->folder);
+        sv_free(&k->targets); sv_free(&k->files); sv_free(&k->crlf);
+    }
+    free(p->packages);
     free(p->root); free(p->file); free(p->name); free(p->output); free(p->kind); free(p->main);
     free(p->std_c); free(p->std_cxx); free(p->cc); free(p->cxx); free(p->ar); free(p->manifest);
     flags_free(&p->base);

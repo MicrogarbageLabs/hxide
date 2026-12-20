@@ -113,6 +113,7 @@ hxide clean [release]
 hxide build size -t pro     # a config of the project's own, for one target: dist/pro/size/
 hxide test --all-targets    # each target in turn
 hxide targets               # the project's targets and configs
+hxide dist                  # the [package]s: dist/packages/FOLDER/ and .tar.gz or .zip
 hxide keil release          # NAME.uvprojx for Keil µVision 5, one µVision target per target
 ```
 
@@ -200,6 +201,34 @@ exclude = src/gui/**
 - **Compilers** are `clang` and `clang++` unless `cc =`/`cxx =` in the file (or its target) or `HXIDE_CC`/`HXIDE_CXX` say otherwise. The file wins, so a target that cross-compiles keeps its compiler. A MinGW compiler's programs are named `NAME.exe`, and their tests aren't run here. C++ objects link with the C++ compiler.
 - **Errors** in the file name the line, and unknown keys are errors.
 
+### Packages
+
+`hxide dist` (Build > Make Packages in the window) makes what you hand out: for each `[package NAME]`, a folder that runs where it's unpacked, and an archive of it.
+
+```ini
+[package linux]
+targets = editor cli                       # their programs: built in release, stripped
+files   = fonts LICENSE docs               # files and folders, copied as they are
+files   = packaging/README-linux.txt -> README.txt   # ... or under another name
+folder  = uml-linux-x86_64                 # default: <name>-<package>
+
+[package windows]
+targets = editor-win cli-win               # cc = x86_64-w64-mingw32-gcc: uml.exe, uml-cli.exe
+files   = fonts LICENSE packaging/README-windows.txt -> README.txt
+crlf    = *.txt                            # Windows line ends for these
+folder  = uml-windows-x86_64
+
+[package src]
+files   = src include LICENSE README.md    # no targets: just files
+archive = none                             # tar.gz, zip or none
+```
+
+- **Programs:** each target is built (release, or the config you give: `hxide dist small`), and its program or library copied in and stripped with the `strip` that goes with its compiler (`x86_64-w64-mingw32-strip` for MinGW). `strip = no` keeps the symbols. Two targets that build the same name are refused: give one a `name =` of its own. A package with no `targets =` gets the project's program if the project has no targets, else none.
+- **Files:** paths are from the project's root, and a folder is copied whole. `->` gives the next name in the package, which may be in a folder of its own (`TUTORIAL.md -> docs/TUTORIAL.md`).
+- **Line ends:** `crlf =` takes patterns like `exclude =` (`*.txt`, `docs/**`, `!keep.txt`), matched in the package. Each line gets one `\r\n`, however it ended before.
+- **Archives:** `.zip` when a program in it is a Windows one, else `.tar.gz`. A zip is made with `zip`, or `bsdtar` if there's no `zip`.
+- **Where:** `dist/packages/<folder>/` and `dist/packages/<folder>.tar.gz` (or `.zip`), both made afresh each time. `--package NAME` makes just that one, and `hxide targets` lists them.
+
 ### Keil µVision
 
 `hxide keil [CONFIG] [-o FILE]` (or **Build > Export Keil µVision Project** in the window) writes `NAME.uvprojx` beside the project file, for Keil MDK's µVision 5 with Arm Compiler 6. Each hxide target becomes a µVision target of the same name:
@@ -229,6 +258,7 @@ build/compile_commands.json          for clangd and the editor
 build/cargo/                         a Rust project's cargo files (CARGO_TARGET_DIR)
 dist/<config>/<name>                 the program, lib<name>.a or lib<name>.so
 dist/<target>/<config>/<name>        ... for a project with targets (and build/obj/<target>/<config>/)
+dist/packages/<folder>/              a [package], as it's handed out, and <folder>.tar.gz or .zip beside it
 .hxide/session                       the window's breakpoints and watches, and the target and config picked
 .hxide/lock                          held while a window has the project open
 ```
@@ -298,7 +328,7 @@ What hxide doesn't do of hxci's: running tests in parallel, the result cache and
 
 | | What |
 |---|---|
-| `tests/proj_test.c` (8 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers; targets (the first by default, lists adding and single values replacing, an unknown one named), configs of your own, and folders from outside the root |
+| `tests/proj_test.c` (8 tests, `hxide test`) | glob and gitignore matching, word splitting with quotes, loading a project and sorting its files into source, test and excluded, finding it from a subdirectory, and error messages with line numbers (packages' mistakes too); targets (the first by default, lists adding and single values replacing, an unknown one named), configs of your own, and folders from outside the root |
 | `tests/edit_test.c` (11 tests) | the text model: undo a word at a time and back to unmodified, typing over a selection, Enter's indent and braces, soft-tab backspace, block indent and outdent, comments, word and line moves through UTF-8 and tabs, word and line selection, find wrapping both ways with case and whole word, replace and replace all as one step, paste and CRLF round trips, permissions kept |
 | `tests/hilite_test.c` (5 tests) | the C/C++ lexer: keywords, types, numbers, strings with escapes, directives and `<headers>`, continued `#define`s, block comments across lines. The Rust lexer: keywords, types and capitalised names, macros, attributes, lifetimes and char literals, `0..10` ranges, raw strings, strings and comments across lines |
 | `tests/cargo_test.c` (3 tests) | reading `cargo test` output: passes, failures with where they panicked and the message, ignored tests with their reason, doctests' places; a Cargo.toml found from a folder inside it, its package name, program or library, Rust file classes, and a `.hxproj` with `build = cargo` beside it |
@@ -308,7 +338,7 @@ What hxide doesn't do of hxci's: running tests in parallel, the result cache and
 | `tests/fileops_test.c` (3 tests) | making files and folders (with the folders above them, and not twice); copying a folder whole (modes kept, links staying links), not over what's there or into itself; moving; names not taken ("x copy.c", "x copy 2.c"); the trash, in a trash of the test's own: a folder moved whole with what's in it, its `.trashinfo` with the original path (spaces escaped) and the date, a second thing of the same name getting `.2`, and refusing what isn't there, `/`, and what's already in the trash |
 | `tests/hxci_test.c` (5 tests) | hxci's tests: a pass needing its end event, a failure placed where its first assert failed with notes kept, crashes, timeouts and harness errors; only a real `#include` of hxtests.h counting; blocked tests counted apart and in JUnit as skipped |
 | `tests/model_test.c` (8 tests) | the window's model without the window: the file tree's rows and order, rescans keeping folders open; the explorer's rows leaving out what isn't built, with the outside `source =` files grouped at the end; excluding and bringing back a file with the fewest line changes, including inside an excluded folder, and in the loaded target's section; folders from outside the root at the top level; Build Options' reading and setting of one key in one section (spacing and comments kept, extra lines dropped, new lines after the section's last setting, a missing `[debug]` made at the end); reading compiler, linker and test-failure lines, hxci's included; text lines, tabs, CRLF and binary files |
-| `tests/run.sh` (91 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; targets built one at a time and all together into their own folders, a config of your own, folders from outside the root, unknown targets and configs named, and cleaning one target; tests written with hxci's hxtests.h (when it's found), with a dependency's output read, a failure blocking its dependent, an assert's place, a timeout, JUnit and a filter bringing what it needs; targets that are different programs (an editor, a command line and a library, with names of their own; Build All Targets saying which failed); a test program per file with `HXTESTS_MAIN()`, sharing a helper file, a dependency in another program, `env =` and a bad one; the thermostat example's two Linux variants passing their tests, a broken one blocking what depends on it, and its Windows variant cross-compiling (with MinGW-w64); exporting it for Keil µVision (each target's files, defines, include paths and flags; what isn't exported; a second export keeping a device, RTE components, a µVision target of its own and Windows line ends, giving the device to targets without one and to a new target, changing nothing when nothing changed; `-o` into another folder); a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
+| `tests/run.sh` (105 checks) | throwaway projects. Building and running a program; doing nothing when nothing changed; warnings of up-to-date files shown again; a header change rebuilding only its user; changed flags rebuilding everything; release apart from debug; a compile error with its location, then the fix; excluding and bringing back files; C and C++ in one program; static and shared libraries; tests that pass, fail, crash, hang, skip and stop on REQUIRE, with their JUnit XML and a filter; clean; targets built one at a time and all together into their own folders, a config of your own, folders from outside the root, unknown targets and configs named, and cleaning one target; tests written with hxci's hxtests.h (when it's found), with a dependency's output read, a failure blocking its dependent, an assert's place, a timeout, JUnit and a filter bringing what it needs; targets that are different programs (an editor, a command line and a library, with names of their own; Build All Targets saying which failed); packages (programs built in release and stripped, a folder copied whole, a file renamed, the archive's contents, a package of files only with no archive, a MinGW package zipped and stripped by MinGW's strip with Windows line ends, two programs of one name, an unknown package, a missing file, an unknown key); a test program per file with `HXTESTS_MAIN()`, sharing a helper file, a dependency in another program, `env =` and a bad one; the thermostat example's two Linux variants passing their tests, a broken one blocking what depends on it, and its Windows variant cross-compiling (with MinGW-w64); exporting it for Keil µVision (each target's files, defines, include paths and flags; what isn't exported; a second export keeping a device, RTE components, a µVision target of its own and Windows line ends, giving the device to targets without one and to a new target, changing nothing when nothing changed; `-o` into another folder); a missing compiler. With cargo installed, a Rust project: found from a subfolder, built into `build/cargo` and `dist/`, nothing rebuilt when nothing changed, failing tests with where they panicked, JUnit, a filter, a compile error's place, release, clean and rebuild |
 
 ## Roadmap
 

@@ -241,6 +241,7 @@ static void do_next_tgt(app *a) {
     free(t);
 }
 static void do_keil(app *a) { app_run(a, "keil"); }
+static void do_dist(app *a) { app_run(a, "dist"); }
 static void do_build_all(app *a) { a->w->all_targets = 1; app_run(a, "build"); if (!a->w->running) a->w->all_targets = 0; }
 static void do_pause(app *a) { dbg_pause(&a->w->dbg); }
 static void do_stop_debug(app *a) { dbg_stop(&a->w->dbg); }
@@ -267,6 +268,7 @@ static int pane_shown(app *a) { return a->w->dbg_shown; }
 static int has_targets(app *a) { return a->w->proj.targets.n > 1; }
 static int not_cargo(app *a) { return !a->w->proj.cargo; }
 static int idle_c(app *a) { return !a->w->running && !a->w->proj.cargo; }
+static int idle_packages(app *a) { return !a->w->running && a->w->proj.npackages > 0; }
 static int idle_targets(app *a) { return !a->w->running && a->w->proj.targets.n > 1; }
 static const char *debug_label(app *a) { return a->w->dbg.state == DBG_STOPPED ? "Continue" : "Start Debugging"; }
 
@@ -333,6 +335,7 @@ static const cmd CMDS[] = {
     { "tgt_next", "Next Target", "Ctrl+Shift+R", 0, BIND, 'r', C | S, do_next_tgt, has_targets, NULL, NULL },
     { "build_all", "Build All Targets", NULL, 0, NOBIND, 0, 0, do_build_all, idle_targets, NULL, NULL },
     { "options", "Build Options...", "Alt+F7", IC_OPTIONS, BIND, F(7), A, options_open, not_cargo, NULL, NULL },
+    { "dist", "Make Packages", NULL, 0, NOBIND, 0, 0, do_dist, idle_packages, NULL, NULL },
     { "keil", "Export Keil \xc2\xb5Vision Project", NULL, 0, NOBIND, 0, 0, do_keil, idle_c, NULL, NULL },
 
     { "debug", "Start Debugging", "F5", IC_DEBUG, BIND, F(5), 0, debug_continue_or_start, can_debug, NULL, debug_label },
@@ -385,7 +388,7 @@ static const char *const BAR[] = { "File", "Edit", "Build", "Debug" };
 static const char *const MENUS[NBAR][32] = {
     { "new", "new_dir", "-", "open", "goto", "-", "save", "save_all", "-", "next_tab", "prev_tab", "-", "close", "close_all", "trash", "-", "open_project", "close_project", "next_project", "prev_project", "-", "quit", NULL },
     { "undo", "redo", "-", "cut", "copy", "paste", "select_all", "-", "comment", "complete", "-", "find", "replace", "search", "-", "def", "back", NULL },
-    { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", "-", "options", "keil", NULL },
+    { "build", "rebuild", "clean", "build_all", "-", "test", "-", "stop_build", "-", "cfg_toggle", "tgt_next", "-", "options", "-", "dist", "keil", NULL },
     { "debug", "pause", "stop_debug", "-", "over", "into", "out", "-", "bp", "watch", "clear_bps", "-", "pane", NULL },
 };
 

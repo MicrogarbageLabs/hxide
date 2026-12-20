@@ -127,6 +127,12 @@ TEST(bad_project_files_say_where) {
         { "[target a]\nbuild = cargo\n", ":2: build is the whole project's" },
         { "[target a]\nname = a/b\n", ":2: 'a/b' can't name a program" },
         { "[target a b]\n", "'a b' can't name a target" },
+        { "[package a]\n[package a]\n", ":2: [package a] again" },
+        { "[package a]\nfiles = x ->\n", ":2: '->' goes between a file and its new name" },
+        { "[package a]\nfiles = x -> ../y\n", ":2: '../y' isn't a place in the package" },
+        { "[package a]\narchive = rar\n", ":2: archive is tar.gz, zip or none" },
+        { "[package a]\nfolder = a/b\n", ":2: 'a/b' can't name a folder" },
+        { "[package a]\ncflags = -O2\n", ":2: a package takes targets, files, folder, archive, crlf and strip, not 'cflags'" },
         { "[target a]\n[target a]\n", ":2: [target a] again" },
         { "[target a]\ncolour = red\n", ":2: unknown key 'colour'" },   /* checked though it isn't the one loaded */
         { "[target a]\n[target b]\ncolour = red\n", ":3: unknown key 'colour'" },

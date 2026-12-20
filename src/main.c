@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700
 #include "build.h"
 #include "cargo.h"
+#include "dist.h"
 #include "keil.h"
 #include "proj.h"
 #include "test.h"
@@ -26,6 +27,8 @@ static const char *USAGE =
     "  files                                 list the sources: src, test or excluded\n"
     "  targets                               list the project's targets (variants) and configs\n"
     "  init [NAME]                           write NAME.hxproj here\n"
+    "  dist [CONFIG] [--package NAME]       make the [package]s: their targets built (release by default)\n"
+    "                                        and stripped, their files, dist/packages/FOLDER/ and .tar.gz or .zip\n"
     "  keil [CONFIG] [-o FILE]               write (or update) NAME.uvprojx for Keil µVision 5:\n"
     "                                        one µVision target per target, with CONFIG's flags\n"
     "\n"
@@ -176,7 +179,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "init")) return cmd_init(argc - i, argv + i);
 
     build_opts o = { "debug", 0, 0, 0 };
-    const char *filter = NULL, *junit = NULL, *target = NULL, *out = NULL;
+    const char *filter = NULL, *junit = NULL, *target = NULL, *out = NULL, *package = NULL;
     int config_given = 0, all_targets = 0;
     for (; i < argc; i++) {
         const char *a = argv[i];
@@ -188,6 +191,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--filter") && i + 1 < argc) filter = argv[++i];
         else if (!strcmp(a, "--junit") && i + 1 < argc) junit = argv[++i];
         else if (!strcmp(a, "-o") && i + 1 < argc) out = argv[++i];
+        else if (!strcmp(a, "--package") && i + 1 < argc) package = argv[++i];
         else if (a[0] != '-' && !config_given) { o.config = a; config_given = 1; }
         else { fprintf(stderr, "hxide: unknown option '%s'\n", a); return usage(); }
     }
@@ -207,6 +211,9 @@ int main(int argc, char **argv) {
     int rc = 0;
     if (p.cargo) {
         rc = cargo_cmd(&p, cmd, &o, config_given, filter, junit_abs ? junit_abs : junit);
+    } else if (!strcmp(cmd, "dist")) {
+        if (!config_given) o.config = "release";          /* what's handed out */
+        rc = dist(&p, &o, package);
     } else if (!strcmp(cmd, "keil")) {
         keil_result kr;
         if (keil_export(p.file, o.config, out_abs ? out_abs : out, &kr, err, sizeof err)) {
@@ -234,6 +241,13 @@ int main(int argc, char **argv) {
             proj_free(&q);
         }
         for (int k = 0; k < p.nconfigs; k++) printf("config   %s\n", p.configs[k].name);
+        for (int k = 0; k < p.npackages; k++) {
+            const ppackage *pk = &p.packages[k];
+            printf("package  %s: %s", pk->name, pk->folder ? pk->folder : "");
+            if (!pk->folder) printf("%s-%s", p.name, pk->name);
+            for (int t = 0; t < pk->targets.n; t++) printf("%s%s", t ? ", " : " (", pk->targets.v[t]);
+            printf("%s\n", pk->targets.n ? ")" : "");
+        }
     } else if (all_targets && p.targets.n && strcmp(cmd, "files")) {
         strv names = { 0 }, failed = { 0 };
         sv_append(&names, &p.targets);
