@@ -87,6 +87,25 @@ Each test file with `HXTESTS_MAIN()` becomes its own program, `run_tests_<file>`
 - **`ASAN_OPTIONS=detect_leaks=0 hxci run`:** use `env = ASAN_OPTIONS=detect_leaks=0`. It's set for every test, and for the program when you debug it.
 - **What hxci does that hxide doesn't:** `hxci run --affected`, its result cache, and running tests in parallel. `hxci run` still works on the programs hxide builds (`build/<target>/<config>/run_tests_*`) if you keep an `hxci.toml` with that glob.
 
+### Plain test programs (`$(B)/basic`, `$(B)/exact 1 3000000`)
+
+Tests that are programs of their own, with a `main()` and an exit code, become hxci tests. That's how hxmix's were ported:
+
+- **Functions:** each test function becomes an `HXTEST(name)`, and `main` becomes `HXTESTS_MAIN()`. Name the suite with `#define HXTESTS_SUITE "basic"` before the include.
+- **A `CHECK(cond, fmt, ...)` with a message:** keep the message by recording the check with hxci and the message as a note:
+
+  ```c
+  #define CHECK(c, ...) do { int ok_ = (c) ? 1 : 0; if (!ok_) hxtests_note(__VA_ARGS__); \
+                             HXTESTS_CHECK_(hxtests_check_(0, ok_, #c, __FILE__, __LINE__)); } while (0)
+  ```
+
+  Each condition is evaluated once, so a check with side effects (`CHECK(open(...) == -1, ...)`) still works.
+- **Arguments** (`exact 1 3000000`, run three times): a test for each run, `HXTEST(seed_1, .timeout_ms = 600000) { HXCHECK(run(1, 3000000) == 0); }`. Each test runs in a process of its own, so global state starts fresh, as it did for each run of the program.
+- **Optional inputs** (files to check, a file to compare with): an environment variable the test reads (`HXMIX_WAVS`). With it unset, the test passes with a note.
+- **A mode that writes a file** (`--dump`): a test with `.outputs = 1` that writes it into `hxtests_dir()`.
+- **Printed results** (`seed 1: ... bit-exact`): `hxtests_note()`. Notes go into the test's events.
+- **A file that needs other flags** (hxmix's model is GNU C, built with `-w`): a target of its own, with `std.c = gnu11` and `cflags = -w`. `hxide test --all-targets` runs it with the rest.
+
 ### Sanitized tests (`SAN := -O1 -g -fsanitize=address,undefined`)
 
 ```ini
