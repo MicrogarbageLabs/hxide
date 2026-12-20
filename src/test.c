@@ -86,6 +86,26 @@ int read_results(const char *jsonl, test_report *r) {
     return 0;
 }
 
+/* ---- running a test program, under wine when it's a Windows one ------------------------------- */
+
+static const char *runner;          /* wine, or NULL */
+static int runner_ms;               /* added to each timeout: wine's start */
+
+void tests_run_with(const char *wine) { runner = wine; runner_ms = wine ? 5000 : 0; }
+
+/* in the child: path with up to two arguments (NULL ends them early) */
+static void exec_test(const char *path, const char *a1, const char *a2) {
+    if (runner) {
+        setenv("WINEDEBUG", "-all", 0);              /* wine's own chatter, unless asked for */
+        execlp(runner, runner, path, a1, a2, (char *)NULL);
+        perror(runner);
+        _exit(127);
+    }
+    execl(path, path, a1, a2, (char *)NULL);
+    perror(path);
+    _exit(127);
+}
+
 int run_tests(const char *bin, const char *config, const char *filter, test_report *r) {
     memset(r, 0, sizeof *r);
     char *out = xprintf("build/%s/test-results.jsonl", config);
@@ -95,10 +115,7 @@ int run_tests(const char *bin, const char *config, const char *filter, test_repo
     if (pid == 0) {
         setenv("HXTEST_OUT", out, 1);
         char *path = xprintf("./%s", bin);
-        if (filter) execl(path, path, filter, (char *)NULL);
-        else execl(path, path, (char *)NULL);
-        perror(path);
-        _exit(127);
+        exec_test(path, filter, NULL);
     }
     int st = 0;
     if (pid < 0 || waitpid(pid, &st, 0) < 0) { free(out); return -1; }
@@ -223,8 +240,7 @@ static char *capture(const char *path, const char *arg) {
     if (pid == 0) {
         dup2(fd[1], 1);
         close(fd[0]); close(fd[1]);
-        execl(path, path, arg, (char *)NULL);
-        _exit(127);
+        exec_test(path, arg, NULL);
     }
     close(fd[1]);
     buf b = { 0 };
@@ -256,7 +272,7 @@ static double now_ms(void) {
 
 static void print_tail(const char *log) {
     char *t = read_file(log, NULL);
-    if (!t || !*t) { free(t); return; }
+    if (!t || !t[strspn(t, " \t\r\n")]) { free(t); return; }   /* nothing, or only blank lines */
     int lines = 0;
     char *p = t + strlen(t);
     if (p > t && p[-1] == '\n') *--p = 0;
@@ -297,16 +313,14 @@ static void run_one(hxt *T, int i, const char *dir, test_case *c) {
             char *dabs = realpath(ddir, NULL);
             setenv(var, dabs ? dabs : ddir, 1);
         }
-        execl(path, path, "--hxci-run", t->id, (char *)NULL);
-        perror(path);
-        _exit(127);
+        exec_test(path, "--hxci-run", t->id);
     }
     int st = 0, timed_out = 0;
     if (pid > 0) {
         for (;;) {
             pid_t w = waitpid(pid, &st, WNOHANG);
             if (w == pid || (w < 0 && errno != EINTR)) break;
-            if (now_ms() - t0 > (double)t->timeout_ms) {
+            if (now_ms() - t0 > (double)(t->timeout_ms + runner_ms)) {
                 kill(pid, SIGKILL);
                 waitpid(pid, &st, 0);
                 timed_out = 1;

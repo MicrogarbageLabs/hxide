@@ -37,9 +37,17 @@ static const char *USAGE =
     "their output goes in dist/TARGET/CONFIG/.\n"
     "PROJECT is a .hxproj file, a Cargo.toml or a directory; by default the one here or above.\n"
     "A Rust project (a Cargo.toml) is built with cargo, its output in build/cargo/ and dist/.\n"
-    "HXIDE_CC, HXIDE_CXX and HXIDE_AR pick the compilers when the project doesn't (default clang, clang++, ar).\n";
+    "HXIDE_CC, HXIDE_CXX and HXIDE_AR pick the compilers when the project doesn't (default clang, clang++, ar).\n"
+    "A Windows (MinGW) target's tests run under wine when it's installed; HXIDE_WINE=none stops that.\n";
 
 static int usage(void) { fputs(USAGE, stderr); return 2; }
+
+/* what runs Windows test programs here: HXIDE_WINE (none: nothing), else wine if it's installed */
+static const char *wine_cmd(void) {
+    const char *w = getenv("HXIDE_WINE");
+    if (w && *w) return strcmp(w, "none") && find_in_path(w) ? w : NULL;
+    return find_in_path("wine") ? "wine" : NULL;
+}
 
 static int cmd_init(int argc, char **argv) {
     char cwd[4096];
@@ -137,9 +145,19 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
         else if (!o.tests) printf("%s: %d compiled, %d up to date%s%s\n", dir, r.compiled, r.up_to_date,
                                   r.output ? " -> " : "", r.output ? r.output : "");
         else if (!r.test_binary) { printf("no tests (files under tests/ or test/, or set test = in the project)\n"); }
-        else if (ends_with(r.test_binary, ".exe")) {    /* built by MinGW: it runs on Windows, not here */
-            printf("%s is a Windows program: run it there, or test a target built for this machine\n", r.test_binary);
+        else if (ends_with(r.test_binary, ".exe") && !wine_cmd()) {   /* built by MinGW, and no wine to run it */
+            printf("%s is a Windows program: install wine to run its tests here (or set HXIDE_WINE), or run them on Windows\n",
+                   r.test_binary);
         } else {
+            int windows = ends_with(r.test_binary, ".exe");
+            if (windows) {
+                printf("running %s under %s\n", r.test_binary, wine_cmd());
+                char abs[4096];                           /* Windows programs can't open a path longer than 259 */
+                if (realpath(r.test_binary, abs) && strlen(abs) + 2 > 259)
+                    printf("note: %s is %zu characters from /: Windows may not find it (move the project somewhere shorter)\n",
+                           r.test_binary, strlen(abs) + 2);
+            }
+            tests_run_with(windows ? wine_cmd() : NULL);
             test_report t;
             strv saved = { 0 };
             proj_env(p, &saved);                               /* env = in the project */

@@ -34,6 +34,10 @@ int  run_hxtests(const strv *bins, const char *dir, const char *filter, test_rep
    message, and file and line if an assert failed. Exposed for tests. */
 void hxci_result(test_case *c, int wstatus, const char *events);
 
+/* Run the test programs under wine (its command), or natively (NULL). Under wine each timeout gets 5 s
+   more for wine to start, and WINEDEBUG=-all quiets it unless it's set. */
+void tests_run_with(const char *wine);
+
 int  write_junit(const char *path, const char *suite, const test_report *r);
 int  read_results(const char *jsonl, test_report *r);   /* for tests and the IDE */
 void test_add(test_report *r, const test_case *c);      /* takes c's strings; counts it */

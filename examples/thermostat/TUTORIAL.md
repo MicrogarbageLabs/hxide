@@ -131,6 +131,8 @@ ldflags = -static
 
 It builds `dist/pro-windows/<config>/thermostat.exe`. Copy that to a Windows PC, or run it here with `wine`.
 
+With wine installed (`sudo apt install wine`), **Ctrl+T** on `pro-windows` runs the Windows build of the tests too, under wine: the same seven tests, built by MinGW and run as Windows programs.
+
 ## 5. Run the tests, then break one
 
 Pick `basic` or `pro`, then press **Ctrl+T**. hxide builds `tests/thermo_test.c` into `build/basic/debug/run_tests_thermostat` and runs every test in its own process:

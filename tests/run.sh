@@ -213,6 +213,38 @@ else
     echo "run.sh: no hxtests.h (set HXCI_INCLUDE), so the hxci checks are skipped"
 fi
 
+# ---- Windows tests under wine ------------------------------------------------------------------
+if [ -n "$HXCI_INC" ] && command -v x86_64-w64-mingw32-gcc >/dev/null && command -v wine >/dev/null; then
+    W=$T/win; mkdir -p $W/src $W/tests && cd $W
+    printf 'name = calc\nkind = lib\ncc = x86_64-w64-mingw32-gcc\nldflags = -static\nincdir = src %s\n' "$HXCI_INC" > calc.hxproj
+    printf 'int add(int a, int b) { return a + b; }\n' > src/calc.c
+    cat > tests/calc_test.c <<'EOT'
+#define HXTESTS_IMPLEMENTATION
+#include "hxtests.h"
+#include <stdio.h>
+#include <windows.h>
+int add(int, int);
+HXTEST(on_windows) { OSVERSIONINFOA v = { sizeof v }; HXCHECK(GetVersionExA(&v)); }
+HXTEST(writes, .outputs = 1) { char p[1024]; snprintf(p, sizeof p, "%s/n", hxtests_dir()); FILE *f = fopen(p, "w"); HXREQUIRE(f); fputs("5", f); fclose(f); }
+HXTEST(reads, .deps = { "writes" }) { char p[1024], s[4] = ""; snprintf(p, sizeof p, "%s/n", hxtests_dep_dir("writes")); FILE *f = fopen(p, "r"); HXREQUIRE(f); fgets(s, 4, f); fclose(f); HXCHECK_EQ_STR(s, "5"); }
+HXTEST(wrong) { HXCHECK_EQ_INT(add(2, 2), 5); }
+HXTEST(after, .deps = { "wrong" }) { HXCHECK(1); }
+HXTEST(crashes) { volatile int *p = 0; *p = 1; }
+HXTEST(slow, .timeout_ms = 200) { Sleep(60000); }
+HXTESTS_MAIN()
+EOT
+    out=$("$HX" test 2>&1); rc=$?
+    check '[ $rc -eq 1 ] && echo "$out" | grep -q "^running build/debug/run_tests_calc.exe under wine"' "a Windows target's tests run under wine (got $rc): $out"
+    check 'echo "$out" | grep -q "^PASS    calc/on_windows" && echo "$out" | grep -q "^PASS    calc/reads"' "under Windows, a dependency's output read through a Linux path: $out"
+    check 'echo "$out" | grep -q "^        tests/calc_test.c:9: check failed: add(2, 2) == 5 \[4 vs 5\]" && echo "$out" | grep -q "^BLOCKED calc/after"' "a failed check's place, and what it blocks: $out"
+    check 'echo "$out" | grep -q "^CRASH   calc/crashes" && echo "$out" | grep -q "^TIMEOUT calc/slow"' "a crash and a timeout, under wine: $out"
+    check 'echo "$out" | grep -q "3 passed, 1 failed, 2 crashed, 0 skipped, 1 blocked"' "the counts: $out"
+    out=$(HXIDE_WINE=none "$HX" test 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "is a Windows program: install wine"' "HXIDE_WINE=none leaves them alone: $out"
+    cd "$C_DIR"
+else
+    echo "run.sh: no hxtests.h, MinGW-w64 or wine, so Windows tests under wine are skipped"
+fi
+
 # ---- the example: an hxui program with hxci tests, in variants ----------------------
 E=$T/thermostat; cp -r "$REPO/examples/thermostat" $E && rm -rf $E/build $E/dist $E/.hxide && cd $E
 out=$("$HX" test -t basic 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "6 passed, 0 failed, 0 crashed, 0 skipped, 0 blocked"' "the example's basic variant passes its tests: $out"
@@ -221,6 +253,11 @@ sed -i 's/^#define BAND 0.3 /#define BAND 3.0 /' src/thermo.c
 out=$("$HX" test -t basic 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "^BLOCKED thermostat/holds_the_setpoint (thermostat/simulate_a_day was blocked)"' "the tutorial's broken BAND blocks what depends on it: $out"
 if command -v x86_64-w64-mingw32-gcc >/dev/null; then
     out=$("$HX" build release -t pro-windows 2>&1); check '[ $? -eq 0 ] && [ -f dist/pro-windows/release/thermostat.exe ]' "the Windows variant cross-compiles with its own cc, HXIDE_CC or not: $out"
+    if command -v wine >/dev/null; then
+        sed -i 's/^#define BAND 3.0 /#define BAND 0.3 /' src/thermo.c
+        out=$("$HX" test -t pro-windows 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^7 passed, 0 failed, 0 crashed, 0 skipped, 0 blocked"' "... and passes its tests under wine: $out"
+        sed -i 's/^#define BAND 0.3 /#define BAND 3.0 /' src/thermo.c
+    fi
 else
     echo "run.sh: no MinGW-w64, so the example's Windows build is skipped"
 fi
