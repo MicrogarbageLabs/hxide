@@ -4,7 +4,7 @@
 CC     ?= cc
 CFLAGS ?= -O2 -g
 HXUI   ?= ../hxui
-WARN   := -std=c17 -Wall -Wextra -Wshadow
+WARN   := -std=c99 -Wall -Wextra -Wshadow
 INC    := -Isrc -Isrc/ui -Iinclude -I$(HXUI)/include -I$(HXUI)/src
 SRC    := $(wildcard src/*.c src/ui/*.c) \
           $(addprefix $(HXUI)/src/,hxu_core.c hxu_record.c hxu_text.c hxu_path.c plat_x11.c gfx_gles2.c)

@@ -3,7 +3,7 @@
 name    = hxide
 kind    = exe
 main    = src/main.c
-std.c   = c17
+std.c   = c99
 cflags  = -Wall -Wextra -Wshadow
 incdir  = src src/ui include ../hxui/include ../hxui/src
 libs    = dl pthread m
