@@ -111,6 +111,10 @@ check 'grep -q "\"file\": \"tests/add_test.c\"" build/compile_commands.json' "te
 check '[ ! -d dist/release ] && [ ! -d build/obj/release ] && [ -d dist/debug ]' "clean release keeps debug"
 "$HX" clean >/dev/null
 check '[ ! -d build ] && [ ! -d dist ]' "clean removes build/ and dist/"
+"$HX" build >/dev/null 2>&1; mkdir -p dist && printf 'mine\n' > dist/README-linux.txt
+"$HX" clean >/dev/null
+check '[ ! -d build ] && [ ! -d dist/debug ] && [ "$(cat dist/README-linux.txt)" = "mine" ]' "clean leaves the project's own files in dist/"
+rm -r dist
 
 # ---- a Rust project, built by cargo (when it's installed) --------------------------------
 . "$HOME/.cargo/env" 2>/dev/null

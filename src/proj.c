@@ -592,3 +592,12 @@ void proj_env_restore(strv *saved) {
     }
     sv_free(saved);
 }
+
+int proj_clean_dist(const project *p) {
+    int rc = 0;
+    for (int i = 0; i < p->nconfigs; i++) { char *d = xprintf("dist/%s", p->configs[i].name); rc |= remove_tree(d); free(d); }
+    for (int i = 0; i < p->targets.n; i++) { char *d = xprintf("dist/%s", p->targets.v[i]); rc |= remove_tree(d); free(d); }
+    rc |= remove_tree("dist/packages");
+    rmdir("dist");                                   /* only if nothing else is in it */
+    return rc;
+}

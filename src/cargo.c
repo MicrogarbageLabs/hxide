@@ -379,7 +379,7 @@ int cargo_clean(const project *p, const char *config) {
         rc |= remove_tree(d);
         free(d);
     } else {
-        rc |= remove_tree("build") | remove_tree("dist");
+        rc |= remove_tree("build") | proj_clean_dist(p);
     }
     return rc;
 }

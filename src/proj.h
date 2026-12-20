@@ -114,6 +114,9 @@ void proj_env(const project *p, strv *saved);
 void proj_env_restore(strv *saved);
 const flagset *proj_config(const project *p, const char *cfg);   /* NULL: no such config */
 char *proj_outdir(const project *p, const char *cfg);           /* "<cfg>", or "<target>/<cfg>" */
+/* Removes what hxide makes in dist/ (each config's and target's folder, packages/), and dist/ itself only
+   if that empties it: a project may keep files of its own there. The root must be the current directory. */
+int  proj_clean_dist(const project *p);
 
 /* Which files (paths relative to the root, sorted). */
 enum { FILE_SOURCE, FILE_TEST, FILE_EXCLUDED, FILE_OTHER };
