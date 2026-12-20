@@ -11,7 +11,7 @@ When you port a project, keep the Makefile until the checks at the end pass, the
 3. Run `hxide build release --all-targets`. Each program lands in `dist/<target>/release/`.
 4. Run `hxide test CONFIG --all-targets`. Compare the counts with the Makefile's test run.
 5. Run `hxide dist`. Compare `dist/packages/*` with what `make dist` made: the file list, the modes, and a run of each program.
-6. Delete the Makefile and anything that existed only for it, such as `hxci.toml` if hxide runs the tests now. Add `build/` and `dist/` to `.gitignore`.
+6. Delete the Makefile and anything that existed only for it, such as `hxci.toml` if hxide runs the tests now. Add `build/`, `dist/`, `.hxide/` (the window's breakpoints and choices) and `.cache/` (clangd's) to `.gitignore`. A `make shots`-style goal becomes a script in `tools/` (see "Other goals"), and the README's `make` lines become `hxide` ones.
 
 ## Patterns
 
