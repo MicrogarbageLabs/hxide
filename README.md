@@ -379,3 +379,7 @@ The unit tests are written with hxci, like the other hx projects: each `tests/*_
 4. ~~**Debugging** through `lldb-dap`: breakpoints, stepping, the call stack with each frame's locals expanding on demand, watches.~~ Still to come: conditional breakpoints, values on hover, editing a value, and threads other than the one that stopped.
 5. ~~**Rust:** `cargo` builds and tests, rust-analyzer, Rust colours, and the same debugger with Rust's formatters.~~
 6. **Microcontrollers:** RP2040 over SWD through `probe-rs`'s DAP server, then more targets.
+
+## License
+
+hxide is released into the public domain under [CC0 1.0](LICENSE). The self-contained release bundles software under other licenses: its `LICENSES/THIRD_PARTY.md` lists them.

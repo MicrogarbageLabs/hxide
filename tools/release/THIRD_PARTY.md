@@ -1,5 +1,7 @@
 # Third-party software in this release
 
+hxide itself is public domain, under CC0 1.0: `hxide-LICENSE.txt`.
+
 hxide's release folder includes the software below so that nothing else needs installing. Nothing in it is changed, except that symbols are stripped from the LLVM programs and the parts hxide doesn't use are left out (Python's tests and tkinter, for one). Each one stays under its own license, whose text is in this folder.
 
 | What | Where in the release | Version | From | License |
