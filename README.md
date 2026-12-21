@@ -113,6 +113,17 @@ make test                           # its unit tests (hxci, ../hxci), then the e
 
 Without clang installed, `HXIDE_CC=gcc HXIDE_CXX=g++` builds the same way.
 
+### A release with its own toolchain
+
+`tools/release.sh` makes `dist/release-pkg/hxide-VERSION-linux-x86_64/` and its `.tar.xz`: hxide with clang, lld, lldb-dap and clangd from LLVM's official release, the Python that LLVM's lldb was built against, and a sysroot of glibc's and Linux's headers and GCC's runtime from this machine. With it unpacked, nothing else needs installing. hxide puts the folder's `toolchain/bin` first in PATH, and clang finds the sysroot through `clang.cfg` beside it (clangd too). `LICENSES/THIRD_PARTY.md` names each component and its license.
+
+```sh
+tools/release.sh LLVM-23.1.8-Linux-X64.tar.zst \
+    cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz v0.1.0
+```
+
+The first is from [LLVM's releases](https://github.com/llvm/llvm-project/releases), the second from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases), in the Python version of LLVM's `lib/python3.N`. Programs built with the release need the glibc of the machine it was made on, or newer.
+
 ## Use
 
 ```sh

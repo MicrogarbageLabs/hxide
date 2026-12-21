@@ -40,6 +40,7 @@ typedef struct {
 /* 0 if it all built. The project root must be the current directory. */
 int  build(const project *p, const build_opts *o, build_result *r);
 void build_result_free(build_result *r);
+const char *toolchain_path_setup(void);  /* toolchain/bin beside hxide put first in PATH; NULL if none */
 const char *hxtest_include_dir(void);   /* where hxtest.h is; NULL if not found */
 
 #endif

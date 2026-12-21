@@ -41,6 +41,7 @@ static const char *USAGE =
     "PROJECT is a .hxproj file, a Cargo.toml or a directory; by default the one here or above.\n"
     "A Rust project (a Cargo.toml) is built with cargo, its output in build/cargo/ and dist/.\n"
     "HXIDE_CC, HXIDE_CXX and HXIDE_AR pick the compilers when the project doesn't (default clang, clang++, ar).\n"
+    "A toolchain/ folder beside hxide (a release's clang, lld, lldb-dap and clangd) comes first in PATH.\n"
     "A Windows (MinGW) target's tests run under wine when it's installed; HXIDE_WINE=none stops that.\n";
 
 static int usage(void) { fputs(USAGE, stderr); return 2; }
@@ -268,6 +269,7 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
 }
 
 int main(int argc, char **argv) {
+    toolchain_path_setup();
     rust_path_setup();
     const char *proj_path = ".";
     int i = 1;

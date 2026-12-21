@@ -64,6 +64,31 @@ const char *hxtest_include_dir(void) {
     return NULL;
 }
 
+/* ---- a toolchain beside hxide --------------------------------------------------------- */
+/* A release folder holds hxide and toolchain/: clang, lld, lldb-dap and clangd, with a
+   sysroot that clang's config file (toolchain/bin/clang.cfg) points at. Its bin/ goes first
+   in PATH, so "clang", "ar" and "lldb-dap" are those; HXIDE_CC and cc = still win. */
+const char *toolchain_path_setup(void) {
+    static char bin[PATH_MAX];
+    char exe[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return NULL;
+    exe[n] = 0;
+    char *slash = strrchr(exe, '/');
+    if (!slash) return NULL;
+    *slash = 0;
+    char *clang = xprintf("%s/toolchain/bin/clang", exe);
+    int ok = access(clang, X_OK) == 0;
+    free(clang);
+    if (!ok || strlen(exe) + 15 >= sizeof bin) return NULL;
+    snprintf(bin, sizeof bin, "%s/toolchain/bin", exe);
+    const char *path = getenv("PATH");
+    char *now = path && *path ? xprintf("%s:%s", bin, path) : xstrdup(bin);
+    setenv("PATH", now, 1);
+    free(now);
+    return bin;
+}
+
 /* ---- deciding what to build -------------------------------------------------------- */
 
 static char *joined(const strv *argv) {
