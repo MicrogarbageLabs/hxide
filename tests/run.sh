@@ -170,7 +170,7 @@ check '[ ! -d dist/pro ] && [ -x dist/basic/debug/w ]' "clean -t takes one targe
 cd "$C_DIR"
 
 # ---- tests written with hxci's hxtests.h ---------------------------------------------
-HXCI_INC=${HXCI_INCLUDE:-$(ls -d "$REPO"/examples/*/lib/hxci/include 2>/dev/null | head -1)}
+HXCI_INC=${HXCI_INCLUDE:-$(ls -d "$REPO"/../hxci/include "$REPO"/examples/*/lib/hxci/include 2>/dev/null | head -1)}
 if [ -n "$HXCI_INC" ] && [ -f "$HXCI_INC/hxtests.h" ]; then
     H=$T/hxci; mkdir -p $H/src $H/tests && cd $H
     printf 'name = calc\nincdir = src %s\n' "$HXCI_INC" > calc.hxproj

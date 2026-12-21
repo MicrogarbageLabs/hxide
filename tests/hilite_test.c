@@ -1,5 +1,7 @@
 // hilite_test.c -- the C/C++ and Rust lexers, a line at a time
-#include "hxtest.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "hilite"
+#include "hxtests.h"
 #include "hilite.h"
 
 #include <string.h>
@@ -16,64 +18,66 @@ static int run(int in, const char *s) {
     return st;
 }
 
-TEST(keywords_types_numbers_strings) {
+HXTEST(keywords_types_numbers_strings) {
     run(0, "static int x = 0x1F + 'a';");
-    CHECK_STR(out, "kkkkkk.ttt.....nnnn...sss.");
+    HXCHECK_EQ_STR(out, "kkkkkk.ttt.....nnnn...sss.");
     run(0, "uint8_t v = 1.5e-3f; // done");
-    CHECK_STR(out, "ttttttt.....nnnnnnn..ccccccc");
+    HXCHECK_EQ_STR(out, "ttttttt.....nnnnnnn..ccccccc");
     run(0, "char *s = \"a \\\"q\\\" b\";");
-    CHECK_STR(out, "tttt......sssssssssss.");
+    HXCHECK_EQ_STR(out, "tttt......sssssssssss.");
     run(0, "x2 = y1;");                                 /* digits inside names aren't numbers */
-    CHECK_STR(out, "........");
+    HXCHECK_EQ_STR(out, "........");
 }
 
-TEST(preprocessor) {
+HXTEST(preprocessor) {
     run(0, "#include <stdio.h>");
-    CHECK_STR(out, "pppppppp.sssssssss");
+    HXCHECK_EQ_STR(out, "pppppppp.sssssssss");
     run(0, "  # if defined(X) && Y");
-    CHECK_STR(out, "..pppp.ppppppp........");
-    CHECK_EQ(run(0, "#define M(a) \\"), 2);           /* continued */
-    CHECK_EQ(run(2, "    (a + 1)"), 0);
+    HXCHECK_EQ_STR(out, "..pppp.ppppppp........");
+    HXCHECK_EQ_INT(run(0, "#define M(a) \\"), 2);           /* continued */
+    HXCHECK_EQ_INT(run(2, "    (a + 1)"), 0);
 }
 
-TEST(block_comments_span_lines) {
-    CHECK_EQ(run(0, "int a; /* starts"), 1);
-    CHECK_STR(out, "ttt....ccccccccc");
-    CHECK_EQ(run(1, "still inside"), 1);
-    CHECK_STR(out, "cccccccccccc");
-    CHECK_EQ(run(1, "ends */ return 1;"), 0);
-    CHECK_STR(out, "ccccccc.kkkkkk.n.");
-    CHECK_EQ(run(0, "a /* b */ c"), 0);
-    CHECK_STR(out, "..ccccccc..");
+HXTEST(block_comments_span_lines) {
+    HXCHECK_EQ_INT(run(0, "int a; /* starts"), 1);
+    HXCHECK_EQ_STR(out, "ttt....ccccccccc");
+    HXCHECK_EQ_INT(run(1, "still inside"), 1);
+    HXCHECK_EQ_STR(out, "cccccccccccc");
+    HXCHECK_EQ_INT(run(1, "ends */ return 1;"), 0);
+    HXCHECK_EQ_STR(out, "ccccccc.kkkkkk.n.");
+    HXCHECK_EQ_INT(run(0, "a /* b */ c"), 0);
+    HXCHECK_EQ_STR(out, "..ccccccc..");
 }
 
-TEST(languages_by_extension) {
-    CHECK_EQ(hl_lang("src/a.c"), LANG_C);
-    CHECK_EQ(hl_lang("x.hpp"), LANG_C);
-    CHECK_EQ(hl_lang("README.md"), LANG_NONE);
+HXTEST(languages_by_extension) {
+    HXCHECK_EQ_INT(hl_lang("src/a.c"), LANG_C);
+    HXCHECK_EQ_INT(hl_lang("x.hpp"), LANG_C);
+    HXCHECK_EQ_INT(hl_lang("README.md"), LANG_NONE);
     unsigned char k[4];
-    CHECK_EQ(hl_line(LANG_NONE, 0, "int", 3, k), 0);
-    CHECK(k[0] == HL_TEXT && k[2] == HL_TEXT);
+    HXCHECK_EQ_INT(hl_line(LANG_NONE, 0, "int", 3, k), 0);
+    HXCHECK(k[0] == HL_TEXT && k[2] == HL_TEXT);
 }
 
 static int rs(int in, const char *s) { lang = LANG_RUST; int st = run(in, s); lang = LANG_C; return st; }
 
-TEST(rust) {
-    CHECK_EQ(hl_lang("src/main.rs"), LANG_RUST);
+HXTEST(rust) {
+    HXCHECK_EQ_INT(hl_lang("src/main.rs"), LANG_RUST);
     rs(0, "pub fn area(&self) -> f64 {");
-    CHECK_STR(out, "kkk.kk.......kkkk.....ttt..");
+    HXCHECK_EQ_STR(out, "kkk.kk.......kkkk.....ttt..");
     rs(0, "let v: Vec<String> = vec![1_000u32, 0xFF];");
-    CHECK_STR(out, "kkk....ttt.tttttt....pppp.nnnnnnnn..nnnn..");
+    HXCHECK_EQ_STR(out, "kkk....ttt.tttttt....pppp.nnnnnnnn..nnnn..");
     rs(0, "#[derive(Debug)] struct P<'a> { s: &'a str, c: '\\n' }");
-    CHECK_STR(out, "pppppppppppppppp.kkkkkk.t.tt........tt.ttt.....ssss..");
+    HXCHECK_EQ_STR(out, "pppppppppppppppp.kkkkkk.t.tt........tt.ttt.....ssss..");
     rs(0, "for i in 0..10 { x += 1.5e3; }");
-    CHECK_STR(out, "kkk...kk.n..nn........nnnnn...");
+    HXCHECK_EQ_STR(out, "kkk...kk.n..nn........nnnnn...");
     rs(0, "let r = r#\"a \"q\" b\"#; // done");
-    CHECK_STR(out, "kkk.....ssssssssssss..ccccccc");
-    CHECK_EQ(rs(0, "let s = \"two"), 3);                /* a string can go on to the next line */
-    CHECK_EQ(rs(3, "lines\"; let x = 1;"), 0);
-    CHECK_STR(out, "ssssss..kkk.....n.");
-    CHECK_EQ(rs(0, "/* a"), 1);
-    CHECK_EQ(rs(1, "b */ fn"), 0);
-    CHECK_STR(out, "cccc.kk");
+    HXCHECK_EQ_STR(out, "kkk.....ssssssssssss..ccccccc");
+    HXCHECK_EQ_INT(rs(0, "let s = \"two"), 3);                /* a string can go on to the next line */
+    HXCHECK_EQ_INT(rs(3, "lines\"; let x = 1;"), 0);
+    HXCHECK_EQ_STR(out, "ssssss..kkk.....n.");
+    HXCHECK_EQ_INT(rs(0, "/* a"), 1);
+    HXCHECK_EQ_INT(rs(1, "b */ fn"), 0);
+    HXCHECK_EQ_STR(out, "cccc.kk");
 }
+
+HXTESTS_MAIN()

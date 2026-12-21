@@ -101,14 +101,14 @@ hxide                 # or: hxide ide [release] [--open src/main.c:40] [--projec
 
 ## Building hxide
 
-hxui is a sibling checkout, as hxui does with hxmix:
+hxui and hxci are sibling checkouts, as hxui does with hxmix:
 
 ```sh
-ls ..                               # hxide  hxui
+ls ..                               # hxci  hxide  hxui
 sudo apt install clang lld lldb     # clang builds projects, lldb's lldb-dap debugs them
 make                                # bootstraps build/boot/hxide with the system's cc (HXUI=../hxui)
 build/boot/hxide build              # from then on hxide builds itself (dist/debug/hxide)
-make test                           # its unit tests, then the end-to-end checks
+make test                           # its unit tests (hxci, ../hxci), then the end-to-end checks
 ```
 
 Without clang installed, `HXIDE_CC=gcc HXIDE_CXX=g++` builds the same way.
@@ -342,6 +342,8 @@ What hxide doesn't do of hxci's: running tests in parallel, the result cache and
 ```
 
 ## Tests
+
+The unit tests are written with hxci, like the other hx projects: each `tests/*_test.c` is a program of its own (`build/debug/run_tests_edit_test`, suite `edit`), and `hxide test` runs them as one set. `make test` runs them, then `tests/run.sh`.
 
 | | What |
 |---|---|

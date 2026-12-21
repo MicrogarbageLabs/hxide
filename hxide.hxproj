@@ -1,11 +1,11 @@
-# hxide builds itself with this. tests/*.c are its unit tests (hxtest.h).
-# The window is hxui, from a sibling checkout (../hxui).
+# hxide builds itself with this. tests/*_test.c are its unit tests, written with hxci
+# (each file is a program, run_tests_<file>). hxui and hxci are sibling checkouts.
 name    = hxide
 kind    = exe
 main    = src/main.c
 std.c   = c99
 cflags  = -Wall -Wextra -Wshadow
-incdir  = src src/ui include ../hxui/include ../hxui/src
+incdir  = src src/ui include ../hxui/include ../hxui/src ../hxci/include
 libs    = dl pthread m
 source  = ../hxui/src/hxu_core.c ../hxui/src/hxu_record.c ../hxui/src/hxu_text.c
 source  = ../hxui/src/hxu_path.c ../hxui/src/plat_x11.c ../hxui/src/gfx_gles2.c
