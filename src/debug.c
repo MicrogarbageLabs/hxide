@@ -243,7 +243,14 @@ static void on_stack(dbg *d, const json *body) {
         fr->frame_id = (int)json_num(json_get(f, "id"), 0);
         fr->line = (int)json_num(json_get(f, "line"), 0);
         const char *path = json_str(json_path(f, "source.path"), NULL);
-        if (path && path[0] == '/') fr->path = xstrdup(path);
+        if (path && px_is_abs(path)) {
+            fr->path = xstrdup(path);
+#ifdef _WIN32                                               /* lldb-dap may say d:\x\y.c; hxide's paths are D:/x/y.c */
+            for (char *c = fr->path; *c; c++) if (*c == '\\') *c = '/';
+            if (fr->path[0] >= 'a' && fr->path[0] <= 'z' && fr->path[1] == ':') fr->path[0] = (char)(fr->path[0] - 'a' + 'A');
+#endif
+            path = fr->path;
+        }
         const char *base = path ? strrchr(path, '/') : NULL;
         char *where = path ? xprintf("%s:%d", base ? base + 1 : path, fr->line) : xstrdup("");
         free(fr->value);
