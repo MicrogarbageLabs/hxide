@@ -1,0 +1,53 @@
+# Builds hxide and runs its unit tests (hxci's) on every push and pull request.
+# hxui and hxci are checked out beside hxide, where hxide.hxproj looks for them.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Natively under MSYS2 (MinGW-w64 gcc, UCRT): the Makefile bootstraps build/boot/hxide.exe,
+  # which builds the windows target's tests and runs them as plain Windows programs. clang,
+  # lldb (lldb-dap) and python3 are there so the debugger and LSP tests run rather than skip.
+  windows:
+    name: Windows MinGW gcc
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hxide
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxui
+          path: hxui
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxci
+          path: hxci
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            make git
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-lldb mingw-w64-ucrt-x86_64-python
+      - name: Versions
+        run: |
+          gcc --version | head -n 1
+          x86_64-w64-mingw32-gcc --version | head -n 1
+          clang --version | head -n 1
+          which lldb-dap python3
+          git -C hxui log --oneline -1
+          git -C hxci log --oneline -1
+      - name: Bootstrap
+        working-directory: hxide
+        run: make
+      - name: Test
+        working-directory: hxide
+        run: build/boot/hxide.exe test release -t windows
