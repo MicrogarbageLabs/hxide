@@ -118,6 +118,8 @@ const char *px_self(void) {
     return exe;
 }
 
+void px_quiet_console(void) { }
+
 int px_ncpu(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int)n : 1; }
 
 char *px_realpath(const char *path, char *resolved) { return realpath(path, resolved); }

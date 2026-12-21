@@ -295,6 +295,11 @@ const char *px_self(void) {
     return self;
 }
 
+void px_quiet_console(void) {
+    DWORD ids[2];
+    if (GetConsoleProcessList(ids, 2) == 1) FreeConsole();   /* only we have it: started from Explorer */
+}
+
 int px_ncpu(void) { SYSTEM_INFO si; GetSystemInfo(&si); return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1; }
 
 /* ---- files and paths ---------------------------------------------------------------------------- */
@@ -385,7 +390,7 @@ char *px_tmpdir(const char *prefix) {
         size_t m = len + strlen(prefix) + 32;
         char *c = malloc(m);
         if (!c) break;
-        snprintf(c, m, "%s/%s-%lu-%u", t, prefix, (unsigned long)GetCurrentProcessId(), (GetTickCount() + k * 7919u) % 1000000u);
+        snprintf(c, m, "%s/%s-%lu-%u", t, prefix, (unsigned long)GetCurrentProcessId(), (unsigned)((GetTickCount() + k * 7919u) % 1000000u));
         if (!_mkdir(c)) d = c; else free(c);
     }
     free(t);

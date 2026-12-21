@@ -292,7 +292,12 @@ static void drain_in(app *a) {
     a->w->posted = 0;
     pthread_mutex_unlock(&a->w->mtx);
     char *s = a->w->partial.s, *nl;
-    while (s && (nl = strchr(s, '\n'))) { *nl = 0; out_add(a, s); s = nl + 1; }
+    while (s && (nl = strchr(s, '\n'))) {
+        *nl = 0;
+        if (nl > s && nl[-1] == '\r') nl[-1] = 0;      /* Windows programs end lines with CRLF */
+        out_add(a, s);
+        s = nl + 1;
+    }
     size_t rest = s ? strlen(s) : 0;
     if (rest && eof) { out_add(a, s); rest = 0; }
     if (s && s != a->w->partial.s) memmove(a->w->partial.s, s, rest + 1);
@@ -474,6 +479,7 @@ static hxu_surface *pane(app *a, const char *name) {
 }
 
 int ui_main(const char *project_path, int argc, char **argv) {
+    px_quiet_console();                                  /* a double-click on Windows: no console beside the window */
     app *a = xmalloc(sizeof *a);
     memset(a, 0, sizeof *a);
     const char *open_rel = NULL, *run = NULL, *replay = NULL, *config = "debug", *target = NULL;

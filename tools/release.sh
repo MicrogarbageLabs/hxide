@@ -40,8 +40,8 @@ mkdir -p "$TC/bin" "$TC/lib" "$SR" "$OUT/include" "$OUT/LICENSES"
 
 # ---- hxide ---------------------------------------------------------------------------------
 make -s
-build/boot/hxide build release >/dev/null
-cp dist/release/hxide "$OUT/hxide"
+build/boot/hxide build release -t linux >/dev/null
+cp dist/linux/release/hxide "$OUT/hxide"
 strip "$OUT/hxide"
 cp include/hxtest.h "$OUT/include/"
 

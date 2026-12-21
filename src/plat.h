@@ -45,6 +45,7 @@ void px_term(px_proc *p);                        /* asked to stop (SIGTERM to it
 int  px_pipe(int fd[2]);                    /* fd[0] reads what fd[1] writes; children don't get them */
 const char *px_self(void);                  /* this program's path */
 int  px_ncpu(void);
+void px_quiet_console(void);                 /* Windows: close the console Explorer opened just for us */
 
 /* ---- files and paths --------------------------------------------------------------------- */
 

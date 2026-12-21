@@ -1,0 +1,15 @@
+# Third-party software in this release
+
+hxide itself is public domain, under CC0 1.0: `hxide-LICENSE.txt`.
+
+hxide's Windows folder includes llvm-mingw, so that nothing else needs installing. Nothing in it is changed, except that the parts for other processors (ARM and 32-bit x86) and for Linux targets are left out, as are Python's tests and tkinter. Each part stays under its own license, whose text is in this folder.
+
+| What | Where in the release | Version | From | License |
+|---|---|---|---|---|
+| llvm-mingw: the toolchain as a whole, and its scripts | `toolchain/` | @MINGW@ | https://github.com/mstorsjo/llvm-mingw | ISC license: `llvm-mingw-LICENSE.txt` |
+| LLVM: clang, lld, llvm-ar, lldb (lldb-dap, liblldb), clangd, clang's headers, compiler-rt, libc++, libunwind | `toolchain/bin`, `toolchain/lib`, `toolchain/include` | LLVM @LLVM@ | https://github.com/llvm/llvm-project | Apache License 2.0 with LLVM Exceptions: `LLVM-LICENSE.txt` |
+| MinGW-w64: Windows headers, the C runtime's import libraries and startup files, winpthreads | `toolchain/include`, `toolchain/x86_64-w64-mingw32` | (llvm-mingw @MINGW@) | https://www.mingw-w64.org/ | mostly public domain, and permissive licenses (ZPL, MIT-style, BSD): `mingw-w64-COPYING*.txt` |
+| Python, which lldb runs its scripts in | `toolchain/python`, `toolchain/bin/libpython*.dll` | @PYTHON@ | https://www.python.org/ (built by llvm-mingw) | Python Software Foundation License 2, and what Python includes: `python-LICENSE.txt` |
+| GNU make, widl and gendef, which llvm-mingw includes | `toolchain/bin` | (llvm-mingw @MINGW@) | https://www.gnu.org/software/make/, https://www.mingw-w64.org/ | GPL 3 (make, gendef) and ZPL 2.1 (widl): `make-COPYING.txt`, `gendef-COPYING.txt`, `widl-COPYING.txt`. Their source is at the links. |
+
+Programs you build with this release link the MinGW-w64 runtime and LLVM's runtimes; their licenses let your program use any license of your own.

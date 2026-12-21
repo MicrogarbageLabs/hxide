@@ -1,6 +1,8 @@
 # hxide
 
-A small IDE and debugger for C, C++ and Rust on Linux, drawn with [hxui](../hxui) on the GPU.
+A small IDE and debugger for C, C++ and Rust on Linux and Windows, drawn with [hxui](../hxui) on the GPU.
+
+**Download:** the [releases](https://github.com/MicrogarbageLabs/hxide/releases) have a folder for Linux and one for Windows, each with its own clang, lld, lldb-dap and clangd, so nothing else needs installing.
 
 The plan:
 - **A project is a folder.** The root is the directory the project file is in. Every source file under it is built unless it's marked excluded, so there's no file list to maintain. A Rust project is just its `Cargo.toml`.
@@ -107,13 +109,15 @@ hxui and hxci are sibling checkouts, as hxui does with hxmix:
 ls ..                               # hxci  hxide  hxui
 sudo apt install clang lld lldb     # clang builds projects, lldb's lldb-dap debugs them
 make                                # bootstraps build/boot/hxide with the system's cc (HXUI=../hxui)
-build/boot/hxide build              # from then on hxide builds itself (dist/debug/hxide)
+build/boot/hxide build              # from then on hxide builds itself (dist/linux/debug/hxide)
 make test                           # its unit tests (hxci, ../hxci), then the end-to-end checks
 ```
 
 Without clang installed, `HXIDE_CC=gcc HXIDE_CXX=g++` builds the same way.
 
-### A release with its own toolchain
+**For Windows:** `build/boot/hxide build release -t windows` cross-compiles `dist/windows/release/hxide.exe` with MinGW-w64 (`sudo apt install mingw-w64`). On Windows itself, the Windows release builds it the same way: `hxide.exe build release -t windows`. What differs between the two systems is in `src/plat.h`, with `plat_posix.c` and `plat_win.c` behind it: starting programs and their process groups (a Job object on Windows), pipes, paths, the project lock and the trash (the Recycle Bin). `hxide test release -t windows` runs the unit tests as Windows programs, under wine here.
+
+### Releases with their own toolchain
 
 `tools/release.sh` makes `dist/release-pkg/hxide-VERSION-linux-x86_64/` and its `.tar.xz`: hxide with clang, lld, lldb-dap and clangd from LLVM's official release, the Python that LLVM's lldb was built against, and a sysroot of glibc's and Linux's headers and GCC's runtime from this machine. With it unpacked, nothing else needs installing. hxide puts the folder's `toolchain/bin` first in PATH, and clang finds the sysroot through `clang.cfg` beside it (clangd too). `LICENSES/THIRD_PARTY.md` names each component and its license.
 
@@ -123,6 +127,14 @@ tools/release.sh LLVM-23.1.8-Linux-X64.tar.zst \
 ```
 
 The first is from [LLVM's releases](https://github.com/llvm/llvm-project/releases), the second from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases), in the Python version of LLVM's `lib/python3.N`. Programs built with the release need the glibc of the machine it was made on, or newer.
+
+`tools/release-windows.sh` makes `hxide-VERSION-windows-x86_64/` and its `.zip`: `hxide.exe`, cross-compiled here, with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)'s Windows toolchain for x64 (clang, lld, lldb-dap, clangd, the MinGW-w64 headers and libraries, and the Python lldb uses), trimmed of the other processors.
+
+```sh
+tools/release-windows.sh llvm-mingw-20261215-ucrt-x86_64.zip v0.2.0
+```
+
+One check can't be made here: lldb under wine doesn't stop at breakpoints, so debugging on Windows is checked on Windows itself.
 
 ## Use
 
