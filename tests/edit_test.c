@@ -166,8 +166,8 @@ HXTEST(replace_and_replace_all) {
 }
 
 HXTEST(paste_is_one_step_and_crlf_round_trips) {
-    char dir[] = "/tmp/hxide-edit-XXXXXX";
-    HXREQUIRE(mkdtemp(dir));
+    char *dir = px_tmpdir("hxide-edit");
+    HXREQUIRE(dir);
     char *f = xprintf("%s/a.sh", dir);
     write_file(f, "one\r\ntwo\r\n", 10);
     chmod(f, 0755);
@@ -185,11 +185,13 @@ HXTEST(paste_is_one_step_and_crlf_round_trips) {
     char *back = read_file(f, NULL);
     HXCHECK_EQ_STR(back, "one\r\nx\r\ny\r\ntwo\r\n");
     free(back);
+#ifndef _WIN32
     struct stat st;
     HXCHECK(stat(f, &st) == 0 && (st.st_mode & 0777) == 0755);   /* still runnable */
+#endif
     ed_undo(&E);
     HXCHECK_EQ_STR(text(), "one\r\ntwo\r\n");
-    char *c = xprintf("rm -rf %s", dir); if (system(c)) { } free(c); free(f);
+    remove_tree(dir); free(dir); free(f);
 }
 
 HXTEST(replace_spans_is_one_undo_step) {

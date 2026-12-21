@@ -25,7 +25,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
 #include <unistd.h>
 
 #define PTAB_MIN HXU_DP(90)
@@ -51,13 +50,9 @@ void ws_leave(app *a, ws *was) {
 static int lock_project(ws *w, char *why, size_t n) {
     char *dir = xprintf("%s/.hxide", w->proj.root), *path = xprintf("%s/lock", dir);
     mkdirs(dir);
-    w->lock_fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    int held = 0;
-    if (w->lock_fd >= 0 && flock(w->lock_fd, LOCK_EX | LOCK_NB)) {
-        held = errno == EWOULDBLOCK;
-        close(w->lock_fd);
-        w->lock_fd = -1;
-    }
+    w->lock_fd = px_lock(path);
+    int held = w->lock_fd == -2;
+    if (w->lock_fd < 0) w->lock_fd = -1;
     if (held) snprintf(why, n, "%s is open in another hxide window too: they share build/, dist/ and its breakpoints", w->proj.name);
     else if (w->lock_fd >= 0) {
         char pid[32];
@@ -106,7 +101,7 @@ ws *ws_open(app *a, const char *path, char *err, size_t nerr) {
 /* everything a project holds; the window stays */
 static void ws_free(app *a, ws *w) {
     ws *was = ws_enter(a, w);
-    if (w->running && w->pid > 0) kill(-w->pid, SIGTERM);
+    if (w->running && w->proc.id) px_term(&w->proc);
     if (w->running) { pthread_join(w->reader, NULL); close(w->out_fd); }
     lang_stop(a);
     lang_free(a);

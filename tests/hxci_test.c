@@ -36,6 +36,13 @@ HXTEST(a_pass_needs_its_end_event) {
     done(&c);
 }
 
+HXTEST(a_skip_says_why) {
+    test_case c = end_of(EXITED(0), "{\"ev\":\"end\",\"status\":\"skip\",\"checks\":0,\"failed\":0,\"ms\":0,\"reason\":\"no python3\"}\n");
+    HXCHECK_EQ_STR(c.status, "skip");
+    HXCHECK_EQ_STR(c.message, "no python3");
+    done(&c);
+}
+
 HXTEST(a_failure_is_where_its_first_assert_failed) {
     test_case c = end_of(EXITED(1),
         "{\"ev\":\"note\",\"msg\":\"retrying with IPv4\"}\n"
@@ -65,8 +72,8 @@ HXTEST(crashes_timeouts_and_harness_errors) {
 }
 
 HXTEST(only_an_include_of_hxtests_counts) {
-    char d[] = "/tmp/hxide-hxci-XXXXXX";
-    HXREQUIRE(mkdtemp(d));
+    char *d = px_tmpdir("hxide-hxci");
+    HXREQUIRE(d);
     char *a = xprintf("%s/a.c", d), *b = xprintf("%s/b.c", d), *c = xprintf("%s/c.c", d);
     const char *mention = "// not like hxtests.h\nint x;\n", *inc = "  #  include <hxci/hxtests.h>\n", *other = "#include \"myhxtests.h\"\n";
     HXREQUIRE(write_file(a, mention, strlen(mention)) == 0);
@@ -78,17 +85,17 @@ HXTEST(only_an_include_of_hxtests_counts) {
     sv_push(&two, a); sv_push(&two, b);
     HXCHECK(tests_use_hxci(&two));
     sv_free(&one); sv_free(&two);
-    remove_tree(d);
+    remove_tree(d); free(d);
     free(a); free(b); free(c);
 }
 
-HXTEST(blocked_tests_count_apart) {
+HXTEST(blocked_tests_count_apart, .outputs = 1) {
     test_report r = { 0 };
     test_case c = { xstrdup("net/after"), xstrdup("tests/net.c"), xstrdup("blocked"), xstrdup("net/init didn't pass"), 4, 0 };
     test_add(&r, &c);
     HXCHECK_EQ_INT(r.blocked, 1);
     HXCHECK_EQ_INT(r.skip, 0);
-    char *x = xprintf("/tmp/hxide-junit-%d.xml", (int)getpid());
+    char *x = xprintf("%s/hxide-junit-%d.xml", hxtests_dir(), (int)getpid());
     HXREQUIRE(write_junit(x, "net", &r) == 0);
     char *t = read_file(x, NULL);
     HXREQUIRE(t);

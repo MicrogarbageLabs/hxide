@@ -3,13 +3,14 @@
 #include "util.h"
 
 #include <errno.h>
-#include <ftw.h>
+#include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "plat.h"
 
 void *xmalloc(size_t n) {
     void *p = malloc(n ? n : 1);
@@ -170,9 +171,7 @@ int write_file(const char *path, const char *data, size_t n) {
 }
 
 int64_t mtime_ns(const char *path) {
-    struct stat st;
-    if (stat(path, &st)) return -1;
-    return (int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
+    return px_mtime_ns(path);
 }
 
 int is_dir(const char *path) {
@@ -180,25 +179,49 @@ int is_dir(const char *path) {
     return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
-static int rm_one(const char *p, const struct stat *st, int flag, struct FTW *ftw) {
-    (void)st; (void)ftw;
-    return (flag == FTW_DP ? rmdir(p) : unlink(p)) ? -1 : 0;
-}
 int remove_tree(const char *path) {
     struct stat st;
     if (lstat(path, &st)) return errno == ENOENT ? 0 : -1;
-    return nftw(path, rm_one, 32, FTW_DEPTH | FTW_PHYS);
+    if (!S_ISDIR(st.st_mode)) return unlink(path) ? -1 : 0;
+    DIR *d = opendir(path);
+    if (!d) return -1;
+    int rc = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char *p = xprintf("%s/%s", path, e->d_name);
+        rc |= remove_tree(p);
+        free(p);
+    }
+    closedir(d);
+    return rc || rmdir(path) ? -1 : 0;
+}
+
+int walk_files(const char *dir, int (*fn)(const char *path, const struct stat *st, void *ctx), void *ctx) {
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int rc = 0;
+    struct dirent *e;
+    while (!rc && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char *p = xprintf("%s/%s", dir, e->d_name);
+        struct stat st;
+        if (!lstat(p, &st)) rc = S_ISDIR(st.st_mode) ? walk_files(p, fn, ctx) : fn(p, &st, ctx);
+        free(p);
+    }
+    closedir(d);
+    return rc;
 }
 
 int find_in_path(const char *prog) {
-    if (strchr(prog, '/')) return access(prog, X_OK) == 0;
+    if (strchr(prog, '/')) return px_exe_exists(prog);
     const char *path = getenv("PATH");
     if (!path) return 0;
-    char *p = xstrdup(path), *save = NULL;
+    char *p = xstrdup(path), *save = NULL, sep[2] = { px_path_list_sep(), 0 };
     int found = 0;
-    for (char *d = strtok_r(p, ":", &save); d && !found; d = strtok_r(NULL, ":", &save)) {
+    for (char *d = strtok_r(p, sep, &save); d && !found; d = strtok_r(NULL, sep, &save)) {
         char *f = xprintf("%s/%s", *d ? d : ".", prog);
-        found = access(f, X_OK) == 0;
+        found = px_exe_exists(f);
         free(f);
     }
     free(p);

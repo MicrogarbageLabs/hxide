@@ -10,8 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 #define STATUS_H  HXU_DP(24)
 #define SPLIT     HXU_DP(5)
@@ -259,7 +261,7 @@ static void *reader(void *arg) {                     /* its own project's: not t
         if (n > 0) buf_add(&w->pending, chunk, (size_t)n);
         else {
             int st = 0;
-            while (waitpid(w->pid, &st, 0) < 0 && errno == EINTR) { }
+            px_wait(&w->proc, &st);
             w->exit_status = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
             w->eof = 1;
         }
@@ -340,7 +342,7 @@ static void drain_in(app *a) {
     out_add(a, "");
     free(a->w->running);
     a->w->running = NULL;
-    a->w->pid = 0;
+    a->w->proc.id = a->w->proc.job = 0;
     a->w->eof = 0;
     chrome_refresh(a);
     fnode *t = ftree_scan(&a->w->proj, a->w->tree);           /* files may have come or gone */
@@ -365,42 +367,32 @@ void app_run(app *a, const char *cmd) {
     else if (a->w->proj.target) { argv[n++] = "-t"; argv[n++] = a->w->proj.target; }
     argv[n] = NULL;
     int fd[2];
-    if (pipe(fd)) { app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid < 0) { close(fd[0]); close(fd[1]); app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
-    if (pid == 0) {
-        setpgid(0, 0);
-        dup2(fd[1], 1); dup2(fd[1], 2);
-        close(fd[0]); close(fd[1]);
-        int null = open("/dev/null", O_RDONLY);
-        if (null >= 0) { dup2(null, 0); close(null); }
-        execv("/proc/self/exe", (char *const *)argv);
-        fprintf(stderr, "hxide: can't run itself: %s\n", strerror(errno));
-        _exit(127);
-    }
-    setpgid(pid, pid);
+    if (px_pipe(fd)) { app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
+    argv[0] = px_self();                                 /* this same program */
+    px_opts o = PX_OPTS;
+    o.in = PX_NULL; o.out = o.err = fd[1];
+    o.group = 1;                                         /* so Stop ends the compilers too */
+    int bad = px_spawn(&a->w->proc, argv, &o);
     close(fd[1]);
-    fcntl(fd[0], F_SETFD, FD_CLOEXEC);
-    a->w->pid = pid;
+    if (bad) { close(fd[0]); app_status(a, DIAG_ERROR, "can't run %s: %s", cmd, strerror(errno)); return; }
     a->w->out_fd = fd[0];
     a->w->running = xstrdup(cmd);
     out_clear(a);
     buf line = { 0 };
     buf_adds(&line, "$");
-    for (int i = 0; i < n; i++) if (i != 1 && i != 2) buf_addf(&line, " %s", argv[i]);
+    for (int i = 0; i < n; i++) if (i != 1 && i != 2) buf_addf(&line, " %s", i ? argv[i] : "hxide");
     out_add(a, line.s);
     buf_free(&line);
     app_status(a, DIAG_NONE, "%s %s...", cmd, all ? "every target" : app_cfg_label(a));
     chrome_refresh(a);
     if (pthread_create(&a->w->reader, NULL, reader, a->w)) {
-        kill(-pid, SIGKILL);
+        px_kill(&a->w->proc);
         app_status(a, DIAG_ERROR, "can't start a thread");
     }
 }
 
 void app_stop(app *a) {
-    if (a->w->running && a->w->pid > 0) kill(-a->w->pid, SIGTERM);
+    if (a->w->running && a->w->proc.id) px_term(&a->w->proc);
 }
 
 /* ---- keys ------------------------------------------------------------------------------------ */
@@ -498,7 +490,6 @@ int ui_main(const char *project_path, int argc, char **argv) {
         else if (argv[i][0] != '-') config = argv[i];
         else { fprintf(stderr, "hxide: unknown option '%s'\n", argv[i]); free(a); return 2; }
     }
-    signal(SIGPIPE, SIG_IGN);
     char err[1024];
     char cwd[4096];
     if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");

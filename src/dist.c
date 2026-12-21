@@ -4,28 +4,22 @@
 #include "fileops.h"
 
 #include <errno.h>
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#include "plat.h"
 
 /* runs argv in dir (NULL: here), its output passed through; 0 if it exited 0 */
 static int run_in(const char *dir, char *const *argv) {
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid < 0) return -1;
-    if (pid == 0) {
-        dup2(1, 2);
-        if (dir && chdir(dir)) { perror(dir); _exit(127); }
-        execvp(argv[0], argv);
-        fprintf(stderr, "hxide: can't run %s: %s\n", argv[0], strerror(errno));
-        _exit(127);
-    }
+    px_opts o = PX_OPTS;
+    o.err = 1;
+    o.dir = dir;
+    px_proc pr;
     int st = 0;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    if (px_spawn(&pr, (const char *const *)argv, &o)) { fprintf(stderr, "hxide: can't run %s: %s\n", argv[0], strerror(errno)); return -1; }
+    px_wait(&pr, &st);
     return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
 }
 
@@ -44,9 +38,8 @@ static const ppackage *crlf_pkg;
 static const char *crlf_root;
 static int crlf_count, crlf_bad;
 
-static int to_crlf(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
-    (void)st; (void)ftw;
-    if (flag != FTW_F) return 0;
+static int to_crlf(const char *path, const struct stat *st, void *ctx) {
+    (void)st; (void)ctx;
     const char *rel = path + strlen(crlf_root) + 1;
     int want = 0;
     for (int i = 0; i < crlf_pkg->crlf.n; i++) {
@@ -77,9 +70,9 @@ static int to_crlf(const char *path, const struct stat *st, int flag, struct FTW
 
 static long long sum_bytes;
 static int sum_files;
-static int add_size(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
-    (void)path; (void)ftw;
-    if (flag == FTW_F) { sum_bytes += st->st_size; sum_files++; }
+static int add_size(const char *path, const struct stat *st, void *ctx) {
+    (void)path; (void)ctx;
+    sum_bytes += st->st_size; sum_files++;
     return 0;
 }
 
@@ -165,7 +158,7 @@ static int one_package(const project *p, const ppackage *k, const build_opts *o)
     /* Windows line ends */
     if (!rc && k->crlf.n) {
         crlf_pkg = k; crlf_root = out; crlf_count = 0; crlf_bad = 0;
-        nftw(out, to_crlf, 16, FTW_PHYS);
+        walk_files(out, to_crlf, NULL);
         if (crlf_bad) { fprintf(stderr, "hxide: couldn't give every crlf = file Windows line ends\n"); rc = 1; }
         else if (!crlf_count) printf("note: crlf = matched nothing in the package\n");
     }
@@ -198,7 +191,7 @@ static int one_package(const project *p, const ppackage *k, const build_opts *o)
 
     if (!rc) {
         sum_bytes = 0; sum_files = 0;
-        nftw(out, add_size, 16, FTW_PHYS);
+        walk_files(out, add_size, NULL);
         char size[32], asize[32] = "";
         say_size(size, sizeof size, sum_bytes);
         struct stat st;

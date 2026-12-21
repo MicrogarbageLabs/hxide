@@ -410,6 +410,7 @@ diag diag_parse(const char *line) {
     for (const char *c = line; *c; c++) {
         if (c != line && c[-1] != ' ' && c[-1] != '(' && c[-1] != '\t') continue;
         const char *colon = c;
+        if (isalpha((unsigned char)c[0]) && c[1] == ':' && (c[2] == '/' || c[2] == '\\')) colon += 2;   /* C:\x\a.c:3: on Windows */
         while (*colon && *colon != ':' && *colon != ' ' && *colon != '(' && *colon != ')') colon++;
         if (*colon != ':' || !isdigit((unsigned char)colon[1]) || !is_src_ext(c, (size_t)(colon - c))) continue;
         size_t n = (size_t)(colon - c);

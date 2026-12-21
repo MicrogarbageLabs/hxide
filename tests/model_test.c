@@ -10,8 +10,8 @@
 #include <string.h>
 
 static char *mkproj(const char *projtext) {
-    char *d = xstrdup("/tmp/hxide-model-XXXXXX");
-    if (!mkdtemp(d)) return NULL;
+    char *d = px_tmpdir("hxide-model");
+    if (!d) return NULL;
     const char *files[] = { "src/a.c", "src/b.c", "src/util/u.c", "include/a.h", "tests/t.c", "old/x.c",
                             "README.md", "build/obj/z.o", ".git/HEAD", NULL };
     for (int i = 0; files[i]; i++) { char *f = xprintf("%s/%s", d, files[i]); write_file(f, "", 0); free(f); }
@@ -20,7 +20,7 @@ static char *mkproj(const char *projtext) {
     free(pf);
     return d;
 }
-static void rmproj(char *d) { char *c = xprintf("rm -rf %s", d); if (system(c)) { } free(c); free(d); }
+static void rmproj(char *d) { remove_tree(d); free(d); }
 
 HXTEST(file_tree_rows) {
     char *d = mkproj("name = p\nexclude = old/\n");
@@ -119,6 +119,8 @@ HXTEST(diagnostics) {
     d = diag_parse("/tmp/p/src/main.c:3:(.text+0x1a): undefined reference to `add'");
     HXCHECK_EQ_INT(d.kind, DIAG_ERROR); HXCHECK_EQ_STR(d.file, "/tmp/p/src/main.c"); HXCHECK_EQ_INT(d.line, 3);
     HXCHECK_EQ_INT(diag_parse("clang: error: linker command failed with exit code 1").kind, DIAG_ERROR);
+    d = diag_parse("C:\\p\\src\\main.c:3:5: error: expected ';'");       /* Windows: the drive's colon isn't the line's */
+    HXCHECK_EQ_INT(d.kind, DIAG_ERROR); HXCHECK_EQ_STR(d.file, "C:\\p\\src\\main.c"); HXCHECK_EQ_INT(d.line, 3); HXCHECK_EQ_INT(d.col, 5);
     HXCHECK_EQ_INT(diag_parse("1 warning generated.").kind, DIAG_NONE);
     /* hxci's tests: an assert under its test, and what a failure blocked */
     d = diag_parse("        tests/net.c:11: check failed: echo(42) == 42 [41 vs 42]");
@@ -131,8 +133,8 @@ HXTEST(diagnostics) {
 }
 
 HXTEST(text_lines_and_tabs) {
-    char *f = xstrdup("/tmp/hxide-text-XXXXXX");
-    HXREQUIRE(mkdtemp(f));
+    char *f = px_tmpdir("hxide-text");
+    HXREQUIRE(f);
     char *path = xprintf("%s/t.c", f);
     const char *src = "a\tb\r\n\t\tx\n\xc3\xa9\tz\nlast";
     write_file(path, src, strlen(src));
@@ -156,7 +158,7 @@ HXTEST(text_lines_and_tabs) {
     HXREQUIRE(textdoc_load(&d, path) == 0);
     HXCHECK(d.binary);
     textdoc_free(&d);
-    char *c = xprintf("rm -rf %s", f); if (system(c)) { } free(c); free(path); free(f);
+    remove_tree(f); free(path); free(f);
 }
 
 HXTEST(a_targets_excludes_go_in_its_section) {
@@ -187,7 +189,7 @@ HXTEST(folders_from_outside_show_at_the_top) {
     char *e = xprintf("%s-ext", d), *x = xprintf("%s/lib.c", e), *rel = xprintf("../%s-ext", base);
     char *text = xprintf("name = p\nfolder = src %s\n", rel), *pf = xprintf("%s/p.hxproj", d);
     HXREQUIRE(write_file(pf, text, strlen(text)) == 0);
-    char *rm = xprintf("rm -rf %s", e);
+    char *rm = NULL;
     HXREQUIRE(write_file(x, "", 0) == 0);
     project p; char err[256] = "";
     HXREQUIRE(proj_load(d, &p, err, sizeof err) == 0);
@@ -206,7 +208,7 @@ HXTEST(folders_from_outside_show_at_the_top) {
     free(rows);
     ftree_free(root);
     proj_free(&p);
-    if (system(rm)) { }
+    remove_tree(e);
     free(rm); free(x); free(e); free(rel); free(text); free(pf);
     rmproj(d);
 }

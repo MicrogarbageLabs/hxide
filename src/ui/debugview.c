@@ -469,7 +469,7 @@ static char *program_of(app *a) {
         return rel;
     }
     char *rel = xprintf("dist/%s/%s", a->w->config, p->main && p->cargo ? p->main : p->name);
-    if (!p->cargo || !access(rel, X_OK)) return rel;
+    if (!p->cargo || px_exe_exists(rel)) return rel;
     free(rel);
     rel = NULL;
     char *dir = xprintf("dist/%s", a->w->config);

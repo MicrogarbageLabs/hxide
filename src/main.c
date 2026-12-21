@@ -48,6 +48,9 @@ static int usage(void) { fputs(USAGE, stderr); return 2; }
 
 /* what runs Windows test programs here: HXIDE_WINE (none: nothing), else wine if it's installed */
 static const char *wine_cmd(void) {
+#ifdef _WIN32
+    return NULL;                                       /* they're this system's own */
+#endif
     const char *w = getenv("HXIDE_WINE");
     if (w && *w) return strcmp(w, "none") && find_in_path(w) ? w : NULL;
     return find_in_path("wine") ? "wine" : NULL;
@@ -104,9 +107,19 @@ static int cargo_cmd(const project *p, const char *cmd, const build_opts *o, int
     return rc ? 1 : 0;
 }
 
+/* a Windows program, on a system that isn't Windows */
+static int foreign_exe(const char *bin) {
+#ifdef _WIN32
+    (void)bin;
+    return 0;
+#else
+    return bin && ends_with(bin, ".exe");
+#endif
+}
+
 /* a Windows test program: says it runs under wine, and if its path is too long for Windows */
 static void wine_note(const char *bin) {
-    if (!bin || !ends_with(bin, ".exe")) return;
+    if (!foreign_exe(bin)) return;
     printf("running %s under %s\n", bin, wine_cmd());
     char abs[4096];                                    /* Windows programs can't open a path longer than 259 */
     if (realpath(bin, abs) && strlen(abs) + 2 > 259)
@@ -154,7 +167,7 @@ static int test_all(const project *p, const build_opts *op, const char *filter, 
         char *dir = proj_outdir(&qs[k], o.config);
         if (build(&qs[k], &o, &r)) { fprintf(stderr, "hxide: %s didn't build\n", p->targets.v[k]); if (!rc) rc = 1; }
         else if (!r.test_binary) printf("no tests\n");
-        else if (ends_with(r.test_binary, ".exe") && !wine_cmd()) printf("%s's tests are Windows programs: install wine to run them here\n", p->targets.v[k]);
+        else if (foreign_exe(r.test_binary) && !wine_cmd()) printf("%s's tests are Windows programs: install wine to run them here\n", p->targets.v[k]);
         else if (!r.hxci) {                            /* hxtest.h's: on its own, now */
             wine_note(r.test_binary);
             tests_run_with(wine_cmd());
@@ -238,7 +251,7 @@ static int one(project *p, const char *cmd, build_opts *op, int config_given, co
         else if (!o.tests) printf("%s: %d compiled, %d up to date%s%s\n", dir, r.compiled, r.up_to_date,
                                   r.output ? " -> " : "", r.output ? r.output : "");
         else if (!r.test_binary) { printf("no tests (files under tests/ or test/, or set test = in the project)\n"); }
-        else if (ends_with(r.test_binary, ".exe") && !wine_cmd()) {   /* built by MinGW, and no wine to run it */
+        else if (foreign_exe(r.test_binary) && !wine_cmd()) {   /* built by MinGW, and no wine to run it */
             printf("%s is a Windows program: install wine to run its tests here (or set HXIDE_WINE), or run them on Windows\n",
                    r.test_binary);
         } else {

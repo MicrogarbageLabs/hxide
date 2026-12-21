@@ -12,18 +12,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+#include "plat.h"
 
 void rust_path_setup(void) {
     if (find_in_path("cargo")) return;
-    const char *home = getenv("CARGO_HOME"), *h = getenv("HOME");
-    char *bin = home && *home ? xprintf("%s/bin", home) : h ? xprintf("%s/.cargo/bin", h) : NULL;
+    const char *home = getenv("CARGO_HOME"), *h = px_home();
+    char *bin = home && *home ? xprintf("%s/bin", home) : xprintf("%s/.cargo/bin", h);
     if (!bin) return;
     char *cargo = xprintf("%s/cargo", bin);
-    if (!access(cargo, X_OK)) {
+    if (px_exe_exists(cargo)) {
         const char *path = getenv("PATH");
-        char *now = path && *path ? xprintf("%s:%s", path, bin) : xstrdup(bin);
+        char *now = path && *path ? xprintf("%s%c%s", path, px_path_list_sep(), bin) : xstrdup(bin);
         setenv("PATH", now, 1);
         free(now);
     }
@@ -257,28 +260,25 @@ int cargo_run(const project *p, const build_opts *o, const char *filter, build_r
     sv_push_own(&a, NULL);
 
     int fd[2];
-    if (pipe(fd)) { perror("pipe"); a.n--; sv_free(&a); free(wsroot); return -1; }
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid == 0) {                                   /* cargo's own messages and the tests' output, in order */
-        dup2(fd[1], 1); dup2(fd[1], 2);
-        close(fd[0]); close(fd[1]);
-        char *target = xprintf("%s/build/cargo", p->root);
-        setenv("CARGO_TARGET_DIR", target, 1);
-        if (stderr_is_tty() || isatty(1)) setenv("CARGO_TERM_COLOR", "always", 0);
-        execvp("cargo", a.v);
-        fprintf(stderr, "hxide: can't run cargo: %s\n", strerror(errno));
-        _exit(127);
-    }
+    if (px_pipe(fd)) { perror("pipe"); a.n--; sv_free(&a); free(wsroot); return -1; }
+    char *target = xprintf("CARGO_TARGET_DIR=%s/build/cargo", p->root);
+    const char *env[] = { target, (stderr_is_tty() || isatty(1)) && !getenv("CARGO_TERM_COLOR") ? "CARGO_TERM_COLOR=always" : NULL, NULL };
+    px_opts po = PX_OPTS;
+    po.out = po.err = fd[1];                          /* cargo's own messages and the tests' output, in order */
+    po.env = env;
+    px_proc pr;
+    int bad = px_spawn(&pr, (const char *const *)a.v, &po);
+    if (bad) fprintf(stderr, "hxide: can't run cargo: %s\n", strerror(errno));
+    free(target);
     close(fd[1]);
     a.n--;
     sv_free(&a);
-    if (pid < 0) { close(fd[0]); free(wsroot); return -1; }
+    if (bad) { close(fd[0]); free(wsroot); return -1; }
 
     strv made = { 0 }, shown = { 0 };
     libtest lt = { 0 };
     int ok_built = -1;                                /* build-finished's say */
-    FILE *in = fdopen(fd[0], "r");
+    FILE *in = fdopen(fd[0], "rb");
     char *line = NULL;
     size_t cap = 0;
     ssize_t len;
@@ -318,7 +318,7 @@ int cargo_run(const project *p, const build_opts *o, const char *filter, build_r
     free(line);
     fclose(in);
     int st = 0;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+    px_wait(&pr, &st);
     libtest_end(&lt, t);
     free(wsroot);
     sv_free(&shown);
@@ -361,16 +361,14 @@ int cargo_clean(const project *p, const char *config) {
         sv_push(&a, "--manifest-path"); sv_push(&a, p->manifest);
         if (config) { sv_push(&a, "--profile"); sv_push(&a, !strcmp(config, "release") ? "release" : "dev"); }
         sv_push_own(&a, NULL);
-        fflush(stdout); fflush(stderr);
-        pid_t pid = fork();
-        if (pid == 0) {
-            char *target = xprintf("%s/build/cargo", p->root);
-            setenv("CARGO_TARGET_DIR", target, 1);
-            execvp("cargo", a.v);
-            _exit(127);
-        }
+        char *target = xprintf("CARGO_TARGET_DIR=%s/build/cargo", p->root);
+        const char *env[] = { target, NULL };
+        px_opts po = PX_OPTS;
+        po.env = env;
+        px_proc pr;
         int st = 0;
-        if (pid < 0 || waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st)) rc = -1;
+        if (px_spawn(&pr, (const char *const *)a.v, &po) || px_wait(&pr, &st) || !WIFEXITED(st) || WEXITSTATUS(st)) rc = -1;
+        free(target);
         a.n--;
         sv_free(&a);
     }

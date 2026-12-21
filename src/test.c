@@ -11,8 +11,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+#include "plat.h"
 
 /* ---- reading the runner's JSON lines (its own flat format, not JSON at large) --------- */
 
@@ -94,32 +97,40 @@ void tests_run_with(const char *wine) { runner = wine; }
 
 static int under_wine(const char *path) { return runner && ends_with(path, ".exe"); }
 
-/* in the child: path with up to two arguments (NULL ends them early) */
-static void exec_test(const char *path, const char *a1, const char *a2) {
-    if (under_wine(path)) {
-        setenv("WINEDEBUG", "-all", 0);              /* wine's own chatter, unless asked for */
-        execlp(runner, runner, path, a1, a2, (char *)NULL);
-        perror(runner);
-        _exit(127);
-    }
-    execl(path, path, a1, a2, (char *)NULL);
-    perror(path);
-    _exit(127);
+/* start path with up to two arguments (NULL ends them early), under wine if it's a Windows
+   program here; env as px_opts', plus WINEDEBUG=-all (wine's chatter) unless it's set */
+static int start_test(px_proc *p, const char *path, const char *a1, const char *a2, px_opts *o) {
+    const char *argv[5];
+    int n = 0;
+    if (under_wine(path)) argv[n++] = runner;
+    argv[n++] = path; argv[n++] = a1; argv[n++] = a1 ? a2 : NULL; argv[n] = NULL;
+    strv env = { 0 };
+    for (int i = 0; o->env && o->env[i]; i++) sv_push(&env, o->env[i]);
+    if (under_wine(path) && !getenv("WINEDEBUG")) sv_push(&env, "WINEDEBUG=-all");
+    sv_push_own(&env, NULL);
+    const char *const *was = o->env;
+    o->env = (const char *const *)env.v;
+    int rc = px_spawn(p, argv, o);
+    int e = errno;
+    o->env = was;
+    env.n--;
+    sv_free(&env);
+    if (rc) fprintf(stderr, "hxide: can't run %s: %s\n", argv[0], strerror(e));
+    return rc;
 }
 
 int run_tests(const char *bin, const char *config, const char *filter, test_report *r) {
     memset(r, 0, sizeof *r);
     char *out = xprintf("build/%s/test-results.jsonl", config);
     remove(out);
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid == 0) {
-        setenv("HXTEST_OUT", out, 1);
-        char *path = xprintf("./%s", bin);
-        exec_test(path, filter, NULL);
-    }
-    int st = 0;
-    if (pid < 0 || waitpid(pid, &st, 0) < 0) { free(out); return -1; }
+    char *path = xprintf("./%s", bin), *var = xprintf("HXTEST_OUT=%s", out);
+    const char *env[] = { var, NULL };
+    px_opts o = PX_OPTS;
+    o.env = env;
+    px_proc pr;
+    int st = 0, bad = start_test(&pr, path, filter, NULL, &o) || px_wait(&pr, &st);
+    free(path); free(var);
+    if (bad) { free(out); return -1; }
     int rc = read_results(out, r);
     free(out);
     if (rc) { fprintf(stderr, "hxide: the test binary wrote no results\n"); return -1; }
@@ -178,7 +189,7 @@ void hxci_result(test_case *c, int wstatus, const char *events) {
     buf asserts = { 0 };
     int nasserts = 0, ended = 0;
     const char *end = "";
-    char *first = NULL;
+    char *first = NULL, *skip_why = NULL;
     for (const char *line = events; line && *line;) {
         const char *nl = strchr(line, '\n');
         size_t n = nl ? (size_t)(nl - line) : strlen(line);
@@ -200,7 +211,9 @@ void hxci_result(test_case *c, int wstatus, const char *events) {
             buf_addf(&asserts, "%snote: %s", asserts.n ? "; " : "", json_str(json_get(j, "msg"), ""));
         } else if (!strcmp(ev, "end")) {
             ended = 1;
-            end = !strcmp(json_str(json_get(j, "status"), ""), "pass") ? "pass" : "fail";
+            const char *st = json_str(json_get(j, "status"), "");
+            end = !strcmp(st, "pass") ? "pass" : !strcmp(st, "skip") ? "skip" : "fail";
+            if (*end == 's') { free(skip_why); skip_why = xstrdup(json_str(json_get(j, "reason"), "")); }
         }
         json_free(j);
         line = nl ? nl + 1 : NULL;
@@ -217,6 +230,7 @@ void hxci_result(test_case *c, int wstatus, const char *events) {
         msg = WEXITSTATUS(wstatus) > 1 ? xprintf("exited with %d", WEXITSTATUS(wstatus))
                                        : xstrdup("ended without saying how (not an hxtests binary?)");
     } else if (WEXITSTATUS(wstatus) == 0 && !strcmp(end, "pass")) { status = "pass"; msg = xstrdup(""); }
+    else if (!strcmp(end, "skip") && !nasserts) { status = "skip"; msg = xstrdup(skip_why ? skip_why : ""); }
     else {
         status = "fail";
         msg = nasserts > 1 ? xprintf("%s (and %d more)", first, nasserts - 1) : xstrdup(first ? first : "failed");
@@ -228,6 +242,7 @@ void hxci_result(test_case *c, int wstatus, const char *events) {
     }
     set_str(&c->status, xstrdup(status));
     set_str(&c->message, msg);
+    free(skip_why);
     free(first);
     buf_free(&asserts);
 }
@@ -235,15 +250,14 @@ void hxci_result(test_case *c, int wstatus, const char *events) {
 /* the program's stdout, or NULL if it didn't exit 0 */
 static char *capture(const char *path, const char *arg) {
     int fd[2];
-    if (pipe(fd)) return NULL;
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid == 0) {
-        dup2(fd[1], 1);
-        close(fd[0]); close(fd[1]);
-        exec_test(path, arg, NULL);
-    }
+    if (px_pipe(fd)) return NULL;
+    px_opts o = PX_OPTS;
+    o.in = PX_NULL;
+    o.out = fd[1];
+    px_proc pr;
+    int bad = start_test(&pr, path, arg, NULL, &o);
     close(fd[1]);
+    if (bad) { close(fd[0]); return NULL; }
     buf b = { 0 };
     char tmp[4096];
     ssize_t n;
@@ -251,7 +265,7 @@ static char *capture(const char *path, const char *arg) {
         if (n > 0) buf_add(&b, tmp, (size_t)n);
     close(fd[0]);
     int st = 0;
-    if (pid < 0 || waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st)) { buf_free(&b); return NULL; }
+    if (px_wait(&pr, &st) || !WIFEXITED(st) || WEXITSTATUS(st)) { buf_free(&b); return NULL; }
     buf_add(&b, "", 0);
     return b.s;
 }
@@ -298,40 +312,41 @@ static void run_one(hxt *T, int i, test_case *c) {
     remove_tree(base);
     mkdirs(out);
     char *path = xprintf("./%s", bin);
-    fflush(stdout); fflush(stderr);
-    double t0 = now_ms();
-    pid_t pid = fork();
-    if (pid == 0) {
-        int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
-        char *abs = realpath(out, NULL);
-        setenv("HXCI_TEST_DIR", abs ? abs : out, 1);
-        setenv("HXCI_EVENTS", events, 1);
-        setenv("HXCI_ASSERT", "log", 1);
-        for (int e = 0; t->env && e < t->env->n; e++) {   /* its target's env = */
-            const char *kv = t->env->v[e], *eq = strchr(kv, '=');
-            char *name = xprintf("%.*s", (int)(eq - kv), kv);
-            setenv(name, eq + 1, 1);
-            free(name);
-        }
-        for (int d = 0; d < t->ndeps; d++) {
-            if (t->deps[d] < 0) continue;
-            const hxt *dt = &T[t->deps[d]];
-            char *var = xprintf("HXCI_DEP_DIR_%s__%s", dt->suite, dt->name);
-            char *ddir = xprintf("build/%s/hxci/%s/%s/out", dir, dt->suite, dt->name);
-            char *dabs = realpath(ddir, NULL);
-            setenv(var, dabs ? dabs : ddir, 1);
-        }
-        exec_test(path, "--hxci-run", t->id);
+    strv env = { 0 };
+    char *abs = realpath(out, NULL);
+    sv_push_own(&env, xprintf("HXCI_TEST_DIR=%s", abs ? abs : out));
+    free(abs);
+    sv_push_own(&env, xprintf("HXCI_EVENTS=%s", events));
+    sv_push(&env, "HXCI_ASSERT=log");
+    for (int e = 0; t->env && e < t->env->n; e++) sv_push(&env, t->env->v[e]);   /* its target's env = */
+    for (int d = 0; d < t->ndeps; d++) {
+        if (t->deps[d] < 0) continue;
+        const hxt *dt = &T[t->deps[d]];
+        char *ddir = xprintf("build/%s/hxci/%s/%s/out", dir, dt->suite, dt->name);
+        char *dabs = realpath(ddir, NULL);
+        sv_push_own(&env, xprintf("HXCI_DEP_DIR_%s__%s=%s", dt->suite, dt->name, dabs ? dabs : ddir));
+        free(dabs); free(ddir);
     }
+    sv_push_own(&env, NULL);
+    int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0644);
+    px_opts o = PX_OPTS;
+    o.in = PX_NULL;
+    if (fd >= 0) o.out = o.err = fd;
+    o.env = (const char *const *)env.v;
+    double t0 = now_ms();
+    px_proc pr;
+    int started = !start_test(&pr, path, "--hxci-run", t->id, &o);
+    if (fd >= 0) close(fd);
+    env.n--;
+    sv_free(&env);
     int st = 0, timed_out = 0;
-    if (pid > 0) {
+    if (started) {
         for (;;) {
-            pid_t w = waitpid(pid, &st, WNOHANG);
-            if (w == pid || (w < 0 && errno != EINTR)) break;
+            int w = px_try_wait(&pr, &st);
+            if (w) break;
             if (now_ms() - t0 > (double)(t->timeout_ms + extra_ms)) {
-                kill(pid, SIGKILL);
-                waitpid(pid, &st, 0);
+                px_kill(&pr);
+                px_wait(&pr, &st);
                 timed_out = 1;
                 t0 = now_ms() - (double)t->timeout_ms;   /* say the limit, not when the kill landed */
                 break;
@@ -341,9 +356,9 @@ static void run_one(hxt *T, int i, test_case *c) {
     }
     c->ms = now_ms() - t0;
     char *ev = read_file(events, NULL);
-    hxci_result(c, pid < 0 ? (127 << 8) : timed_out ? -1 : st, ev);
+    hxci_result(c, !started ? (127 << 8) : timed_out ? -1 : st, ev);
     t->state = !strcmp(c->status, "pass") ? 1 : 2;
-    const char *word = timed_out ? "TIMEOUT" : !strcmp(c->status, "pass") ? "PASS" : !strcmp(c->status, "fail") ? "FAIL" : "CRASH";
+    const char *word = timed_out ? "TIMEOUT" : !strcmp(c->status, "pass") ? "PASS" : !strcmp(c->status, "fail") ? "FAIL" : !strcmp(c->status, "skip") ? "SKIP" : "CRASH";
     printf("%-7s %s (%.1f ms)%s%s\n", word, t->id, c->ms, strcmp(c->status, "fail") && *c->message ? ": " : "",
            strcmp(c->status, "fail") ? c->message : "");
     if (strcmp(c->status, "pass")) {                 /* each assert, where it failed, so the output pane opens it */

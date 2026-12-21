@@ -34,11 +34,19 @@ HXTEST(uris) {
     char *p = uri_to_path(u);
     HXCHECK_EQ_STR(p, "/tmp/a b/c#1.c");
     free(u); free(p);
+    u = path_to_uri("C:/my code/a.c");                         /* Windows: a drive, three slashes */
+    HXCHECK_EQ_STR(u, "file:///C:/my%20code/a.c");
+    p = uri_to_path(u);
+    HXCHECK_EQ_STR(p, "C:/my code/a.c");
+    free(u); free(p);
+    p = uri_to_path("file:///c%3A/x/b.h");                     /* the drive's colon escaped */
+    HXCHECK_EQ_STR(p, "c:/x/b.h");
+    free(p);
     HXCHECK(uri_to_path("https://x") == NULL);
 }
 
 HXTEST(talks_to_a_server) {
-    if (access("/usr/bin/python3", X_OK)) hxtests_skip("no python3");
+    if (!find_in_path("python3")) hxtests_skip("no python3");
     char *argv[] = { "python3", "tests/fake_lsp.py", NULL };
     lsp *l = lsp_start(argv, "/tmp/proj", NULL, NULL, wake, NULL);
     HXREQUIRE(l);
@@ -72,10 +80,7 @@ HXTEST(talks_to_a_server) {
 HXTEST(a_server_that_is_not_there) {
     char *argv[] = { "no-such-language-server", NULL };
     lsp *l = lsp_start(argv, "/tmp", NULL, NULL, NULL, NULL);
-    HXREQUIRE(l);                                      /* the exec fails in the child */
-    for (int i = 0; i < 300 && lsp_alive(l); i++) { struct timespec t = { 0, 10000000 }; nanosleep(&t, NULL); }
-    HXCHECK(!lsp_alive(l));
-    HXCHECK(lsp_take(l) == NULL);
+    HXCHECK(l == NULL);                                /* it's looked for before anything starts */
     lsp_stop(l);
 }
 

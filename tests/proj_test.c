@@ -57,7 +57,7 @@ HXTEST(split_words_quotes) {
     sv_free(&w);
 }
 
-static char dir[] = "/tmp/hxide-proj-XXXXXX";
+static char *dir;
 
 static void put(const char *rel, const char *text) {
     char *f = xprintf("%s/%s", dir, rel);
@@ -66,7 +66,7 @@ static void put(const char *rel, const char *text) {
 }
 
 HXTEST(loads_a_project_and_classifies) {
-    HXREQUIRE(mkdtemp(dir));
+    HXREQUIRE((dir = px_tmpdir("hxide-proj")));
     put("app.hxproj",
         "# a comment\n"
         "name = app   ; trailing comment\n"
@@ -110,14 +110,14 @@ HXTEST(loads_a_project_and_classifies) {
     HXCHECK_EQ_STR(p.name, "app");
     proj_free(&p);
     free(sub);
-    char *cmd = xprintf("rm -rf %s", dir);
-    HXCHECK(system(cmd) == 0);
+    char *cmd = NULL;
+    HXCHECK(remove_tree(dir) == 0); free(dir);
     free(cmd);
 }
 
 HXTEST(bad_project_files_say_where) {
-    char d[] = "/tmp/hxide-bad-XXXXXX";
-    HXREQUIRE(mkdtemp(d));
+    char *d = px_tmpdir("hxide-bad");
+    HXREQUIRE(d);
     char *f = xprintf("%s/x.hxproj", d);
     const char *bad[][2] = {
         { "kind = program\n", "kind is exe, lib or shared" },
@@ -148,13 +148,13 @@ HXTEST(bad_project_files_say_where) {
         HXCHECK(strstr(err, bad[i][1]) != NULL);
     }
     unlink(f);
-    rmdir(d);
+    rmdir(d); free(d);
     free(f);
 }
 
 HXTEST(targets_configs_and_folders) {
-    char tdir[] = "/tmp/hxide-targets-XXXXXX";
-    HXREQUIRE(mkdtemp(tdir));
+    char *tdir = px_tmpdir("hxide-targets");
+    HXREQUIRE(tdir);
     char *app = xprintf("%s/app", tdir);
     const char *files[] = { "app/src/main.c", "app/src/pro/extra.c", "app/tests/t.c", "app/other/o.c", "common/greet.c", NULL };
     for (int i = 0; files[i]; i++) { char *f = xprintf("%s/%s", tdir, files[i]); HXREQUIRE(write_file(f, "", 0) == 0); free(f); }
@@ -210,8 +210,8 @@ HXTEST(targets_configs_and_folders) {
     if (!strstr(err, "no target 'max' (it has basic, pro)")) hxtests_note("error text: %s", err);
     HXCHECK(strstr(err, "no target 'max' (it has basic, pro)") != NULL);
     free(pf); free(app);
-    char *cmd = xprintf("rm -rf %s", tdir);
-    HXCHECK(system(cmd) == 0);
+    char *cmd = NULL;
+    HXCHECK(remove_tree(tdir) == 0); free(tdir);
     free(cmd);
 }
 

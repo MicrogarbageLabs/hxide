@@ -105,7 +105,7 @@ static void dlg_close(app *a) {
 static void set_text(app *a, const char *text) {
     ed_free(&D.f.ed);
     ed_init(&D.f.ed);
-    const char *home = getenv("HOME");
+    const char *home = px_home();
     size_t hn = home ? strlen(home) : 0;
     if (text && hn > 1 && !strncmp(text, home, hn) && text[hn] == '/') {   /* ~/... */
         ed_insert(&D.f.ed, "~", 1);
@@ -211,7 +211,7 @@ static void goto_filter(app *a) {
 /* ---- browse: a folder ---------------------------------------------------------------------- */
 
 static char *expand(const char *t) {                 /* ~ is home */
-    const char *home = getenv("HOME");
+    const char *home = px_home();
     if (t[0] == '~' && (t[1] == '/' || !t[1]) && home) return xprintf("%s%s", home, t + 1);
     return xstrdup(t);
 }
@@ -642,7 +642,7 @@ static int box_on(hxu_surface *s, hxu_event *e) {
         if (on == 1) { enter(a); return 1; }
         if (on == 2) { dlg_close(a); return 1; }
         if (on >= 3) {
-            const char *home = getenv("HOME");
+            const char *home = px_home();
             char *to = on == 3 ? xprintf("%s/", a->w->proj.root) : on == 4 ? xprintf("%s/", home ? home : "") : xstrdup("/");
             set_text(a, to);
             free(to);

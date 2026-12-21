@@ -98,8 +98,8 @@ HXTEST(a_failed_doctest_keeps_its_place) {
 }
 
 HXTEST(a_cargo_toml_is_a_project) {
-    char t[] = "/tmp/hxide-cargo-XXXXXX";
-    HXREQUIRE(mkdtemp(t));
+    char *t = px_tmpdir("hxide-cargo");
+    HXREQUIRE(t);
     char *toml = xprintf("%s/Cargo.toml", t), *main_rs = xprintf("%s/src/main.rs", t), *deep = xprintf("%s/src/deep", t);
     const char *m = "[package]\nname = \"hello-rs\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"not this\"\n";
     HXREQUIRE(write_file(toml, m, strlen(m)) == 0);
@@ -130,7 +130,7 @@ HXTEST(a_cargo_toml_is_a_project) {
     HXCHECK_EQ_STR(p.name, "hello-rs");
     HXCHECK_EQ_INT(p.args.n, 1);
     proj_free(&p);
-    remove_tree(t);
+    remove_tree(t); free(t);
     free(toml); free(main_rs); free(deep); free(hx);
 }
 

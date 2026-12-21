@@ -14,9 +14,7 @@
 #include <unistd.h>
 
 static char *tmp(void) {
-    char t[] = "/tmp/hxide-fs-XXXXXX";
-    char *d = mkdtemp(t);
-    return d ? xstrdup(d) : NULL;
+    return px_tmpdir("hxide-fs");
 }
 
 static int exists(const char *p) { struct stat st; return !lstat(p, &st); }
@@ -33,12 +31,15 @@ HXTEST(makes_files_and_folders) {
     HXCHECK(fs_make_dir(g, err, sizeof err) == 0);
     HXCHECK(is_dir(g));
     HXCHECK(fs_make_dir(g, err, sizeof err) != 0);
-    char *rm = xprintf("rm -rf '%s'", d);
-    HXCHECK(system(rm) == 0);
+    char *rm = NULL;
+    HXCHECK(remove_tree(d) == 0);
     free(rm); free(f); free(g); free(d);
 }
 
 HXTEST(trashes_files_and_whole_folders) {
+#ifdef _WIN32
+    hxtests_skip("Windows has its own Recycle Bin, which hxide hands files to");
+#endif
     char *d = tmp();
     HXREQUIRE(d);
     char *data = xprintf("%s/data", d);
@@ -94,8 +95,8 @@ HXTEST(trashes_files_and_whole_folders) {
     HXCHECK(fs_trash(moved, NULL, err, sizeof err) != 0);
     HXCHECK(exists(moved));
 
-    char *rm = xprintf("rm -rf '%s'", d);
-    HXCHECK(system(rm) == 0);
+    char *rm = NULL;
+    HXCHECK(remove_tree(d) == 0);
     free(rm); free(dir); free(f1); free(f2); free(want); free(want2); free(moved); free(info); free(info2);
     free(path_line); free(trash); free(data); free(d);
 }
@@ -106,8 +107,10 @@ HXTEST(copies_and_moves) {
     char err[512];
     char *a = xprintf("%s/a", d), *f = xprintf("%s/a/sub/x.c", d), *link = xprintf("%s/a/l", d);
     HXREQUIRE(write_file(f, "int x;", 6) == 0);
+#ifndef _WIN32
     chmod(f, 0750);
     HXREQUIRE(symlink("sub/x.c", link) == 0);
+#endif
 
     char *b = xprintf("%s/b", d);                             /* a folder, copied whole */
     HXCHECK(fs_copy(a, b, err, sizeof err) == 0);
@@ -115,11 +118,13 @@ HXTEST(copies_and_moves) {
     char *t = read_file(bf, NULL);
     HXCHECK_EQ_STR(t, "int x;");
     free(t);
+#ifndef _WIN32                                                    /* Windows: no modes, no links */
     struct stat st;
     HXCHECK(stat(bf, &st) == 0 && (st.st_mode & 0777) == 0750);
     char lt[64] = "";
     HXCHECK(readlink(bl, lt, sizeof lt - 1) > 0);
     HXCHECK_EQ_STR(lt, "sub/x.c");                                 /* a link stays a link */
+#endif
     HXCHECK(fs_copy(a, b, err, sizeof err) != 0);               /* not over what's there */
     char *into = xprintf("%s/a/sub/a2", d);
     HXCHECK(fs_copy(a, into, err, sizeof err) != 0);            /* nor into itself */
@@ -142,8 +147,8 @@ HXTEST(copies_and_moves) {
     char *n7 = fs_free_name(sub, "new.c"), *n8 = xprintf("%s/a/sub/new.c", d);
     HXCHECK_EQ_STR(n7, n8);
 
-    char *rm = xprintf("rm -rf '%s'", d);
-    HXCHECK(system(rm) == 0);
+    char *rm = NULL;
+    HXCHECK(remove_tree(d) == 0);
     free(rm); free(a); free(f); free(link); free(b); free(bf); free(bl); free(into); free(c);
     free(n1); free(n2); free(sub); free(n3); free(n4); free(n5); free(n6); free(n7); free(n8); free(d);
 }

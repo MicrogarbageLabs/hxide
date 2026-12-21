@@ -20,8 +20,11 @@ struct lsp {
 char *path_to_uri(const char *path) {
     buf b = { 0 };
     buf_adds(&b, "file://");
+    int drive = ((path[0] | 0x20) >= 'a' && (path[0] | 0x20) <= 'z') && path[1] == ':';
+    if (drive) { buf_addf(&b, "/%c:", path[0]); path += 2; }     /* C:/x -> file:///C:/x */
     for (const unsigned char *c = (const unsigned char *)path; *c; c++) {
-        if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || strchr("/-_.~+", *c))
+        if (*c == '\\') buf_add(&b, "/", 1);
+        else if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || strchr("/-_.~+", *c))
             buf_add(&b, (const char *)c, 1);
         else buf_addf(&b, "%%%02X", *c);
     }
@@ -31,6 +34,8 @@ char *path_to_uri(const char *path) {
 char *uri_to_path(const char *uri) {
     if (strncmp(uri, "file://", 7)) return NULL;
     const char *p = uri + 7;
+    if (p[0] == '/' && ((p[1] | 0x20) >= 'a' && (p[1] | 0x20) <= 'z') && (p[2] == ':' || !strncmp(p + 2, "%3A", 3) || !strncmp(p + 2, "%3a", 3)))
+        p++;                                           /* file:///C:/x -> C:/x */
     buf b = { 0 };
     buf_add(&b, "", 0);
     for (; *p; p++) {

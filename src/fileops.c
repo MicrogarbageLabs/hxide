@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "plat.h"
 
 int fs_make_file(const char *path, char *err, size_t nerr) {
     if (mkdirs_for(path)) { snprintf(err, nerr, "can't make the folder for %s: %s", path, strerror(errno)); return -1; }
@@ -32,9 +33,8 @@ int fs_make_dir(const char *path, char *err, size_t nerr) {
 
 char *fs_trash_dir(void) {
     const char *x = getenv("XDG_DATA_HOME");
-    if (x && x[0] == '/') return xprintf("%s/Trash", x);
-    const char *home = getenv("HOME");
-    return xprintf("%s/.local/share/Trash", home && *home ? home : "/tmp");
+    if (x && px_is_abs(x)) return xprintf("%s/Trash", x);
+    return xprintf("%s/.local/share/Trash", px_home());
 }
 
 /* the path, absolute, without following a last symlink (the link is what goes) */
@@ -46,11 +46,12 @@ static char *absolute(const char *path) {
     char *dir = slash ? (slash == copy ? xstrdup("/") : xprintf("%.*s", (int)(slash - copy), copy)) : xstrdup(".");
     const char *base = slash ? slash + 1 : copy;
     char *real = realpath(dir, NULL);
-    char *out = real ? xprintf("%s/%s", strcmp(real, "/") ? real : "", base) : NULL;
+    char *out = real ? xprintf("%s/%s", strcmp(real, "/") ? real : "", base) : NULL;   /* "/" + base, not "//" */
     free(real); free(dir); free(copy);
     return out;
 }
 
+#ifndef _WIN32
 static void url_path(buf *b, const char *p) {           /* Path= in a .trashinfo is URL-escaped */
     for (const unsigned char *c = (const unsigned char *)p; *c; c++) {
         if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || strchr("/-_.~", *c)) buf_add(b, (const char *)c, 1);
@@ -124,8 +125,13 @@ static char *drive_top(const char *abs) {
     return p;
 }
 
+#endif
+
 int fs_trash(const char *path, char **where, char *err, size_t nerr) {
     if (where) *where = NULL;
+#ifdef _WIN32
+    return px_recycle(path, err, nerr);               /* Windows' own Recycle Bin */
+#else
     char *abs = absolute(path);
     struct stat st;
     if (!abs || lstat(abs, &st)) { snprintf(err, nerr, "%s: it isn't there", path); free(abs); return -1; }
@@ -151,6 +157,7 @@ int fs_trash(const char *path, char **where, char *err, size_t nerr) {
     free(home);
     free(abs);
     return rc ? -1 : 0;
+#endif
 }
 
 /* ---- copying and moving ---------------------------------------------------------- */
@@ -185,6 +192,7 @@ done:
 static int copy_any(const char *src, const char *dst) {
     struct stat st;
     if (lstat(src, &st)) return -1;
+#ifndef _WIN32
     if (S_ISLNK(st.st_mode)) {
         char t[PATH_MAX];
         ssize_t n = readlink(src, t, sizeof t - 1);
@@ -192,6 +200,7 @@ static int copy_any(const char *src, const char *dst) {
         t[n] = 0;
         return symlink(t, dst);
     }
+#endif
     if (S_ISREG(st.st_mode)) return copy_file(src, dst, st.st_mode);
     if (!S_ISDIR(st.st_mode)) { errno = EINVAL; return -1; }
     if (mkdir(dst, (st.st_mode & 07777) | 0700)) return -1;

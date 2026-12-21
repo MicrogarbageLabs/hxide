@@ -10,14 +10,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+#include "plat.h"
 
 typedef struct {
     char *src, *obj, *dep, *cmdfile, *log;
     strv  argv;              /* the compile command */
     int   cxx, needed;
-    pid_t pid;
+    px_proc    proc;              /* while it compiles */
 } job;
 
 typedef struct { job *v; int n, cap; } jobs_t;
@@ -46,9 +49,9 @@ const char *hxtest_include_dir(void) {
     const char *env = getenv("HXIDE_INCLUDE");
     if (env && *env) { snprintf(found, sizeof found, "%s", env); return found; }
     char exe[PATH_MAX];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n > 0) {
-        exe[n] = 0;
+    const char *self = px_self();
+    if (self && strlen(self) < sizeof exe) {
+        strcpy(exe, self);
         for (int up = 0; up < 4; up++) {           /* bin/../include, build/boot/../../include, ... */
             char *slash = strrchr(exe, '/');
             if (!slash) break;
@@ -71,19 +74,19 @@ const char *hxtest_include_dir(void) {
 const char *toolchain_path_setup(void) {
     static char bin[PATH_MAX];
     char exe[PATH_MAX];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) return NULL;
-    exe[n] = 0;
+    const char *self = px_self();
+    if (!self || strlen(self) >= sizeof exe) return NULL;
+    strcpy(exe, self);
     char *slash = strrchr(exe, '/');
     if (!slash) return NULL;
     *slash = 0;
     char *clang = xprintf("%s/toolchain/bin/clang", exe);
-    int ok = access(clang, X_OK) == 0;
+    int ok = px_exe_exists(clang);
     free(clang);
     if (!ok || strlen(exe) + 15 >= sizeof bin) return NULL;
     snprintf(bin, sizeof bin, "%s/toolchain/bin", exe);
     const char *path = getenv("PATH");
-    char *now = path && *path ? xprintf("%s:%s", bin, path) : xstrdup(bin);
+    char *now = path && *path ? xprintf("%s%c%s", bin, px_path_list_sep(), path) : xstrdup(bin);
     setenv("PATH", now, 1);
     free(now);
     return bin;
@@ -146,7 +149,14 @@ static int needs_compile(const job *x) {
 }
 
 /* MinGW names what it links NAME.exe whatever -o says, so say it too */
-static const char *exe_ext(const project *p) { return strstr(p->cc, "mingw") ? ".exe" : ""; }
+static const char *exe_ext(const project *p) {
+#ifdef _WIN32
+    (void)p;
+    return ".exe";                                    /* everything built on Windows is a Windows program */
+#else
+    return strstr(p->cc, "mingw") ? ".exe" : "";
+#endif
+}
 
 static void push_flags(strv *a, const project *p, const flagset *cfg, int cxx, int pic, int test) {
     sv_append(a, &p->base.cflags);
@@ -201,20 +211,25 @@ static void plan_compile(jobs_t *J, const project *p, const char *cfg, const cha
 
 /* ---- running them ---------------------------------------------------------------- */
 
-static pid_t spawn(const strv *argv, const char *log) {
+/* argv, its output (both streams) to log; 0, or -1 having said why in the log */
+static int spawn(px_proc *p, const strv *argv, const char *log) {
     if (mkdirs_for(log)) return -1;
-    fflush(stdout);
-    fflush(stderr);
-    pid_t pid = fork();
-    if (pid) return pid;
-    int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
-    char **a = xmalloc(sizeof *a * (size_t)(argv->n + 1));
+    int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666);
+    const char **a = xmalloc(sizeof *a * (size_t)(argv->n + 1));
     for (int i = 0; i < argv->n; i++) a[i] = argv->v[i];
     a[argv->n] = NULL;
-    execvp(a[0], a);
-    fprintf(stderr, "hxide: can't run %s: %s\n", a[0], strerror(errno));
-    _exit(127);
+    px_opts o = PX_OPTS;
+    o.in = PX_NULL;
+    if (fd >= 0) o.out = o.err = fd;
+    int rc = px_spawn(p, a, &o);
+    if (rc && fd >= 0) {
+        char *why = xprintf("hxide: can't run %s: %s\n", a[0], strerror(errno));
+        if (write(fd, why, strlen(why)) < 0) { }
+        free(why);
+    }
+    if (fd >= 0) close(fd);
+    free(a);
+    return rc;
 }
 
 static void show_log(const char *log) {
@@ -236,7 +251,7 @@ static void with_color(strv *run, const strv *argv, const project *p) {
 }
 
 static int run_compiles(jobs_t *J, const project *p, const build_opts *o, build_result *r) {
-    int max = o->jobs > 0 ? o->jobs : (int)sysconf(_SC_NPROCESSORS_ONLN);
+    int max = o->jobs > 0 ? o->jobs : px_ncpu();
     if (max < 1) max = 1;
     int total = 0, done = 0, running = 0, next = 0, stop = 0;
     for (int i = 0; i < J->n; i++) {
@@ -253,19 +268,21 @@ static int run_compiles(jobs_t *J, const project *p, const build_opts *o, build_
             mkdirs_for(x->obj);
             remove(x->cmdfile);                       /* a failed or stopped compile must run again */
             if (o->verbose) print_cmd(&run);
-            x->pid = spawn(&run, x->log);
+            int bad = spawn(&x->proc, &run, x->log);
             sv_free(&run);
-            if (x->pid < 0) { r->failed++; stop = 1; done++; continue; }
+            if (bad) { x->proc.id = 0; r->failed++; stop = 1; done++; show_log(x->log); continue; }
             running++;
         }
         if (!running) break;
         int st;
-        pid_t pid = wait(&st);
-        if (pid < 0) break;
-        for (int i = 0; i < J->n; i++) {
+        px_proc *ps = xmalloc(sizeof *ps * (size_t)J->n);
+        for (int i = 0; i < J->n; i++) ps[i] = J->v[i].proc;
+        int which = px_wait_any(ps, J->n, &st);
+        free(ps);
+        if (which < 0) break;
+        for (int i = which; i == which; i++) {
             job *x = &J->v[i];
-            if (x->pid != pid) continue;
-            x->pid = 0;
+            x->proc.id = x->proc.job = 0;
             running--; done++;
             int ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
             printf("[%d/%d] %s %s\n", done, total, ok ? (x->cxx ? "c++" : "cc ") : "FAILED", x->src);
@@ -316,9 +333,9 @@ static int link_one(const project *p, const char *cfg, const char *dir, const bu
         remove(cmdfile);
         if (kind_lib) remove(out);                    /* ar adds to what's there */
         if (o->verbose) print_cmd(&a);
-        pid_t pid = spawn(&a, log);
+        px_proc pr;
         int st = 0;
-        if (pid < 0 || waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st)) rc = -1;
+        if (spawn(&pr, &a, log) || px_wait(&pr, &st) || !WIFEXITED(st) || WEXITSTATUS(st)) rc = -1;
         printf("%s %s\n", rc ? "FAILED" : kind_lib ? "ar " : "ld ", out);
         fflush(stdout);
         show_log(log);

@@ -29,6 +29,7 @@
 
 #include <pthread.h>
 #include <sys/types.h>
+#include "plat.h"
 
 typedef struct { char *text; diag d; } out_line;
 
@@ -165,7 +166,7 @@ typedef struct ws {
     /* the running build or test */
     char        config[64];                    /* debug, release or one of the project's own */
     int         all_targets;                   /* the next build is of every target */
-    pid_t       pid;
+    px_proc          proc;                          /* the running command; proc.id 0: none */
     int         out_fd;                        /* the child's output, read by `reader` */
     char       *running;                       /* "build", "test", "clean"; NULL when idle */
     pthread_t   reader;

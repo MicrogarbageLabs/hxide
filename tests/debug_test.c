@@ -50,16 +50,32 @@ static dnode *kid(dnode *n, const char *name) {
     return NULL;
 }
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN                /* windows.h would include rpc.h, and find ours */
+#include <windows.h>
+static int under_wine(void) { HMODULE nt = GetModuleHandleA("ntdll.dll"); return nt && GetProcAddress(nt, "wine_get_version"); }
+#endif
+
 HXTEST(debugs_a_program) {
+#ifdef _WIN32
+    if (under_wine()) hxtests_skip("lldb can't stop a program under wine: this one runs on Windows itself");
+#endif
     char *adapter = dbg_find_adapter();
     if (!adapter) hxtests_skip("no lldb-dap");
     if (!find_in_path("clang")) { free(adapter); hxtests_skip("no clang"); }
-    char dir[] = "/tmp/hxide-dbg-XXXXXX";
-    HXREQUIRE(mkdtemp(dir));
+    char *dir = px_tmpdir("hxide-dbg");
+    HXREQUIRE(dir);
+#ifdef _WIN32
+    char *src = xprintf("%s/t.c", dir), *exe = xprintf("%s/t.exe", dir);
+#else
     char *src = xprintf("%s/t.c", dir), *exe = xprintf("%s/t", dir);
+#endif
     HXREQUIRE(write_file(src, SRC, strlen(SRC)) == 0);
-    char *cc = xprintf("clang -g -O0 -o '%s' '%s'", exe, src);
-    HXREQUIRE(system(cc) == 0);
+    char *cc = NULL;
+    const char *ccv[] = { "clang", "-g", "-O0", "-o", exe, src, NULL };
+    px_proc cp;
+    int st = 1;
+    HXREQUIRE(px_spawn(&cp, ccv, NULL) == 0 && px_wait(&cp, &st) == 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0);
 
     dbg d;
     dbg_init(&d, notify, NULL);
@@ -135,8 +151,8 @@ HXTEST(debugs_a_program) {
     sv_free(&args); sv_free(&env);
     free(main_key);
     buf_free(&out);
-    char *rm = xprintf("rm -rf '%s'", dir);
-    HXCHECK(system(rm) == 0);
+    char *rm = NULL;
+    HXCHECK(remove_tree(dir) == 0); free(dir);
     free(rm); free(cc); free(src); free(exe); free(adapter);
 }
 
@@ -144,8 +160,9 @@ HXTEST(an_adapter_that_is_not_there) {
     dbg d;
     dbg_init(&d, notify, NULL);
     char err[256];
-    HXREQUIRE(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, NULL, NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) == 0);
-    WAIT(&d, d.state == DBG_OFF);
+    HXCHECK(dbg_start(&d, "no-such-debug-adapter", "/bin/true", NULL, NULL, NULL, "/tmp", NULL, NULL, NULL, err, sizeof err) != 0);
+    HXCHECK(strstr(err, "can't start no-such-debug-adapter") != NULL);   /* said at once: it isn't there */
+    HXCHECK(d.state == DBG_OFF);
     dbg_free(&d);
 }
 

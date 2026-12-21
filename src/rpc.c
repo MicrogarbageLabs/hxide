@@ -11,12 +11,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "plat.h"
 
 struct rpc {
-    pid_t           pid;
+    px_proc              proc;
     int             in, out;          /* the child's stdin (we write), stdout (we read) */
     pthread_t       reader;
     pthread_mutex_t mtx;
@@ -72,31 +72,24 @@ static void *reader(void *arg) {
 
 rpc *rpc_start(char *const argv[], const char *log, void (*wake)(void *), void *ctx) {
     int to[2], from[2];
-    if (pipe(to)) return NULL;
-    if (pipe(from)) { close(to[0]); close(to[1]); return NULL; }
-    fflush(stdout); fflush(stderr);
-    pid_t pid = fork();
-    if (pid < 0) { close(to[0]); close(to[1]); close(from[0]); close(from[1]); return NULL; }
-    if (pid == 0) {
-        dup2(to[0], 0); dup2(from[1], 1);
-        int err = log ? open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644) : open("/dev/null", O_WRONLY);
-        if (err >= 0) { dup2(err, 2); close(err); }
-        close(to[0]); close(to[1]); close(from[0]); close(from[1]);
-        setpgid(0, 0);
-        execvp(argv[0], argv);
-        _exit(127);
-    }
+    if (px_pipe(to)) return NULL;
+    if (px_pipe(from)) { close(to[0]); close(to[1]); return NULL; }
+    int err = log ? open(log, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0644) : -1;
+    px_opts o = PX_OPTS;
+    o.in = to[0]; o.out = from[1]; o.err = err >= 0 ? err : PX_NULL;
+    o.group = 1;
+    px_proc pr;
+    int bad = px_spawn(&pr, (const char *const *)argv, &o);
     close(to[0]); close(from[1]);
-    fcntl(to[1], F_SETFD, FD_CLOEXEC);
-    fcntl(from[0], F_SETFD, FD_CLOEXEC);
-    signal(SIGPIPE, SIG_IGN);
+    if (err >= 0) close(err);
+    if (bad) { close(to[1]); close(from[0]); return NULL; }
     rpc *r = xmalloc(sizeof *r);
     memset(r, 0, sizeof *r);
-    r->pid = pid; r->in = to[1]; r->out = from[0];
+    r->proc = pr; r->in = to[1]; r->out = from[0];
     r->wake = wake; r->ctx = ctx;
     pthread_mutex_init(&r->mtx, NULL);
     if (pthread_create(&r->reader, NULL, reader, r)) {
-        close(r->in); close(r->out); kill(pid, SIGKILL); waitpid(pid, NULL, 0);
+        close(r->in); close(r->out); px_kill(&r->proc); px_wait(&r->proc, NULL);
         pthread_mutex_destroy(&r->mtx); free(r);
         return NULL;
     }
@@ -138,8 +131,8 @@ void rpc_stop(rpc *r, int wait_ms) {
     if (!r) return;
     if (r->in >= 0) close(r->in);
     int st;
-    for (int i = 0; waitpid(r->pid, &st, WNOHANG) == 0; i++) {
-        if (i >= wait_ms / 10) { kill(-r->pid, SIGKILL); kill(r->pid, SIGKILL); waitpid(r->pid, &st, 0); break; }
+    for (int i = 0; px_try_wait(&r->proc, &st) == 0; i++) {
+        if (i >= wait_ms / 10) { px_kill(&r->proc); px_wait(&r->proc, &st); break; }
         struct timespec t = { 0, 10000000 };
         nanosleep(&t, NULL);
     }

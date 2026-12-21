@@ -362,7 +362,7 @@ static void head_draw(hxu_surface *s, hxu_canvas *c) {
     hxu_line(c, x + HXU_DP(1), cy - HXU_DP(1), x + HXU_DP(5), cy - HXU_DP(5), HXU_DP(1.5), HXU_CAP_ROUND, up);
     hxu_line(c, x + HXU_DP(9), cy - HXU_DP(1), x + HXU_DP(5), cy - HXU_DP(5), HXU_DP(1.5), HXU_CAP_ROUND, up);
     const char *p = a->w->bro_root ? a->w->bro_root->path : "";
-    const char *home = getenv("HOME");
+    const char *home = px_home();
     char shown[1024];
     if (home && *home && !strncmp(p, home, strlen(home)) && (p[strlen(home)] == '/' || !p[strlen(home)]))
         snprintf(shown, sizeof shown, "~%s", p + strlen(home));
