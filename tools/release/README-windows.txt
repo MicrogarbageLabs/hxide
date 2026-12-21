@@ -26,6 +26,9 @@ What's here:
                           lldb runs its scripts in. hxide puts toolchain\bin first in PATH,
                           so it uses these. A project's cc = or HXIDE_CC still picks another
                           compiler.
+    examples\             a small product in two variants: examples\thermostat\TUTORIAL.md
+                          goes through it (open the folder: hxide.exe ide --project
+                          examples\thermostat)
     LICENSES\             the licenses of everything above: see LICENSES\THIRD_PARTY.md
 
 Needs: Windows 10 or 11, x64, and OpenGL for the window (every graphics driver has it).

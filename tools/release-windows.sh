@@ -6,6 +6,7 @@
 #     include/hxtest.h          the unit-test header projects without hxci use
 #     toolchain/                llvm-mingw for x86_64: clang, lld, ar, lldb-dap and clangd, the
 #                               MinGW-w64 headers and libraries, and the Python lldb runs
+#     examples/                 hxide's examples, their variants made Windows programs
 #     LICENSES/                 each component's license, and THIRD_PARTY.md naming them
 #     README.txt
 #
@@ -33,6 +34,13 @@ build/boot/hxide build release -t windows >/dev/null
 cp dist/windows/release/hxide.exe "$OUT/"
 x86_64-w64-mingw32-strip "$OUT/hxide.exe"
 cp include/hxtest.h "$OUT/include/"
+
+# ---- the examples, for Windows: the thermostat's variants become Windows programs ------------
+git archive HEAD examples | tar -x -C "$OUT"
+cp tools/release/thermostat-windows.hxproj "$OUT/examples/thermostat/thermostat.hxproj"
+sed -i '1r tools/release/thermostat-windows-note.md' "$OUT/examples/thermostat/TUTORIAL.md"
+sed -i 's/three variants (two Linux, one Windows)/two variants, built here as Windows programs/' "$OUT/examples/README.md"
+rm -f "$OUT/examples/thermostat/lib/update.sh"                # a shell script, for checkouts
 
 # ---- llvm-mingw, for x86_64 only ---------------------------------------------------------------
 X=$(mktemp -d "$PKG/mingw-XXXXXX")

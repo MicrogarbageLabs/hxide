@@ -129,7 +129,7 @@ tools/release.sh LLVM-23.1.8-Linux-X64.tar.zst \
 
 The first is from [LLVM's releases](https://github.com/llvm/llvm-project/releases), the second from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases), in the Python version of LLVM's `lib/python3.N`, and the third from [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases), on the same LLVM version: its MinGW-w64 headers and libraries let the bundled clang build Windows programs too, as `x86_64-w64-mingw32-gcc`. The folder has `examples/`, which build with it alone. Programs built with the release need the glibc of the machine it was made on, or newer.
 
-`tools/release-windows.sh` makes `hxide-VERSION-windows-x86_64/` and its `.zip`: `hxide.exe`, cross-compiled here, with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)'s Windows toolchain for x64 (clang, lld, lldb-dap, clangd, the MinGW-w64 headers and libraries, and the Python lldb uses), trimmed of the other processors.
+`tools/release-windows.sh` makes `hxide-VERSION-windows-x86_64/` and its `.zip`: `hxide.exe`, cross-compiled here, with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)'s Windows toolchain for x64 (clang, lld, lldb-dap, clangd, the MinGW-w64 headers and libraries, and the Python lldb uses), trimmed of the other processors, and `examples/`, whose thermostat project there builds both its variants for Windows.
 
 ```sh
 tools/release-windows.sh llvm-mingw-20261215-ucrt-x86_64.zip v0.2.0
