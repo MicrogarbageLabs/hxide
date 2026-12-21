@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/release.sh LLVM-TARBALL PYTHON-TARBALL [VERSION] -- hxide's self-contained Linux release:
+# tools/release.sh LLVM-TARBALL PYTHON-TARBALL LLVM-MINGW-ZIP [VERSION] -- hxide's self-contained Linux release:
 #
 #   hxide-VERSION-linux-x86_64/
 #     hxide                     hxide itself (release build)
@@ -10,6 +10,10 @@
 #                               ncurses), and clang's headers and sanitizer runtimes
 #     toolchain/sysroot/        glibc's headers, startup files and libraries to link against,
 #                               Linux's headers, and GCC's runtime and libstdc++ (from this machine)
+#     toolchain/mingw/          MinGW-w64 for x64, so clang builds Windows programs too: run as
+#                               x86_64-w64-mingw32-gcc (or -clang, -g++), it reads
+#                               x86_64-w64-windows-gnu.cfg, which points it here
+#     examples/                 hxide's examples, which build with the above alone
 #     LICENSES/                 each component's license, and THIRD_PARTY.md naming them
 #     README.txt
 #
@@ -18,16 +22,20 @@
 # github.com/llvm/llvm-project/releases). PYTHON-TARBALL is the Python that release's liblldb
 # was built against, from python-build-standalone (cpython-3.X.Y+DATE-x86_64-unknown-linux-gnu-
 # install_only_stripped.tar.gz from github.com/astral-sh/python-build-standalone/releases).
+# LLVM-MINGW-ZIP is llvm-mingw's release on the same LLVM version (llvm-mingw-DATE-ucrt-x86_64.zip
+# from github.com/mstorsjo/llvm-mingw/releases): its MinGW-w64 headers and libraries, and
+# compiler-rt for Windows, are what the Windows target takes from it.
 # The sysroot is copied from this machine's packages
 # (libc6-dev, linux-libc-dev, libgcc-N-dev, libstdc++-N-dev), so programs built with the
 # release need this machine's glibc version or newer.
 set -eu
-[ $# -ge 2 ] || { echo "usage: tools/release.sh LLVM-TARBALL PYTHON-TARBALL [VERSION]" >&2; exit 2; }
+[ $# -ge 3 ] || { echo "usage: tools/release.sh LLVM-TARBALL PYTHON-TARBALL LLVM-MINGW-ZIP [VERSION]" >&2; exit 2; }
 LLVM_TAR=$(realpath "$1")
 PY_TAR=$(realpath "$2")
+MINGW_ZIP=$(realpath "$3")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
-VER=${3:-$(git describe --tags --always --dirty)}
+VER=${4:-$(git describe --tags --always --dirty)}
 NAME=hxide-$VER-linux-x86_64
 PKG=$REPO/dist/release-pkg
 OUT=$PKG/$NAME
@@ -102,6 +110,22 @@ for d in clang clang++ cc; do
     printf -- '--sysroot=<CFGDIR>/../sysroot\n-fuse-ld=lld\n' > "$TC/bin/$d.cfg"
 done
 
+# ---- Windows programs: MinGW-w64 for x64, from llvm-mingw on the same LLVM ------------------------
+unzip -q "$MINGW_ZIP" -d "$X/mingw"
+MW=$(ls -d "$X"/mingw/llvm-mingw-*)
+[ -d "$MW/lib/clang/$LV" ] || { echo "release.sh: $MINGW_ZIP isn't LLVM $LV (it has $(ls "$MW/lib/clang"))" >&2; exit 1; }
+mkdir -p "$TC/mingw" "$TC/lib/clang/$LV/lib/windows"
+cp -a "$MW/include" "$MW/x86_64-w64-mingw32" "$TC/mingw/"
+cp -a "$MW"/lib/clang/$LV/lib/windows/*x86_64* "$TC/lib/clang/$LV/lib/windows/"
+printf -- '--target=x86_64-w64-mingw32\n--sysroot=<CFGDIR>/../mingw\n-rtlib=compiler-rt\n-unwindlib=libunwind\n-stdlib=libc++\n-fuse-ld=lld\n' \
+    > "$TC/bin/x86_64-w64-windows-gnu.cfg"           # read after clang.cfg, so its --sysroot wins
+(cd "$TC/bin" && for n in gcc g++ clang clang++ cc c++; do ln -s "clang-$LV" "x86_64-w64-mingw32-$n"; done &&
+    ln -s llvm-ar x86_64-w64-mingw32-ar && ln -s llvm-ar x86_64-w64-mingw32-ranlib &&
+    ln -s llvm-objcopy x86_64-w64-mingw32-strip && ln -s llvm-objcopy x86_64-w64-mingw32-objcopy)
+
+# ---- the examples ----------------------------------------------------------------------------------
+git archive HEAD examples | tar -x -C "$OUT"
+
 # ---- the sysroot: glibc, Linux's headers, GCC's runtime and libstdc++ --------------------------
 GCCV=$(ls /usr/lib/gcc/$MA | sort -V | tail -1)
 pkgs="libc6-dev libcrypt-dev linux-libc-dev libgcc-$GCCV-dev libstdc++-$GCCV-dev"
@@ -147,6 +171,8 @@ cp /usr/share/doc/linux-libc-dev/copyright "$LIC/linux-headers-copyright.txt"
 cp /usr/share/doc/libgcc-s1/copyright "$LIC/gcc-runtime-copyright.txt"
 cp "$P/lib/python$PYV/LICENSE.txt" "$LIC/python-LICENSE.txt"
 cp /usr/share/doc/libncurses6/copyright "$LIC/ncurses-copyright.txt"
+for f in "$MW"/x86_64-w64-mingw32/share/mingw32/COPYING*; do cp "$f" "$LIC/mingw-w64-$(basename "$f" .txt).txt"; done
+cp "$REPO/tools/release/llvm-mingw-LICENSE.txt" "$LIC/llvm-mingw-LICENSE.txt"
 for l in GPL-2 GPL-3 LGPL-2.1 Apache-2.0; do cp "/usr/share/common-licenses/$l" "$LIC/$l.txt"; done
 [ -f "$REPO/LICENSE" ] && cp "$REPO/LICENSE" "$LIC/hxide-LICENSE.txt"
 glibc=$(dpkg-query -W -f='${Version}' libc6)
@@ -154,6 +180,7 @@ linux=$(dpkg-query -W -f='${Version}' linux-libc-dev)
 gccv=$(dpkg-query -W -f='${Version}' "libgcc-$GCCV-dev")
 sed -e "s/@LLVM@/$(echo "$TOP" | sed 's/^LLVM-\([0-9.]*\)-.*/\1/')/g" -e "s/@GLIBC@/$glibc/g" \
     -e "s/@LINUX@/$linux/g" -e "s/@GCC@/$gccv/g" -e "s/@PYTHON@/$(basename "$PY_TAR" | sed 's/^cpython-\([^-]*\)-.*/\1/')/g" \
+    -e "s/@MINGW@/$(basename "$MW" | sed 's/^llvm-mingw-\([0-9]*\)-.*/\1/')/g" \
     -e "s/@NCURSES@/$(dpkg-query -W -f='${Version}' libncurses6)/g" -e "s/@XCRYPT@/$(dpkg-query -W -f='${Version}' libcrypt-dev)/g" \
     "$REPO/tools/release/THIRD_PARTY.md" > "$LIC/THIRD_PARTY.md"
 sed -e "s/@VER@/$VER/g" -e "s/@GLIBC@/$(echo "$glibc" | cut -d- -f1)/g" "$REPO/tools/release/README.txt" > "$OUT/README.txt"

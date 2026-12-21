@@ -27,12 +27,16 @@ What's here:
                           and clang's headers and sanitizer runtimes
     toolchain/sysroot/    glibc's headers and libraries to link against, Linux's headers,
                           and GCC's runtime and libstdc++ (for C++)
+    toolchain/mingw/      MinGW-w64 for x64: with cc = x86_64-w64-mingw32-gcc a target
+                          builds Windows programs (their tests run under wine, if you have it)
+    examples/             a small product in three variants, two for Linux and one for
+                          Windows: examples/thermostat/TUTORIAL.md goes through it
     LICENSES/             the licenses of everything above: see LICENSES/THIRD_PARTY.md
 
 Needs: Linux x86-64 with glibc @GLIBC@ or newer (Ubuntu 24.04, Debian 13, Fedora 40, or later),
 and for the window, X11 (or XWayland) and OpenGL ES, which a desktop already has.
 Programs built here need the same glibc or newer to run.
 
-Not included: Rust (install it with rustup), MinGW for Windows builds, and wine.
+Not included: Rust (install it with rustup), and wine to run Windows programs here.
 
 Source: https://github.com/MicrogarbageLabs/hxide

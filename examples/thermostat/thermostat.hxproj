@@ -21,7 +21,8 @@ defines = THERMO_PRO
 exclude = !lib/hxui/src/plat_x11.c
 libs    = dl pthread
 
-# Windows, cross-compiled with MinGW-w64 (sudo apt install gcc-mingw-w64-x86-64).
+# Windows, cross-compiled with MinGW-w64: hxide's Linux release has it built in (else:
+# sudo apt install gcc-mingw-w64-x86-64).
 # Copy dist/pro-windows/release/thermostat to a Windows PC as thermostat.exe, or
 # run it here with wine. Its tests are Windows programs too: test the Linux targets.
 [target pro-windows]

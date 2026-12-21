@@ -38,7 +38,9 @@ The libraries are copied in, so the folder builds on its own without fetching an
 
 ## 1. Open the folder
 
-First build hxide, from the top of the hxide checkout (it needs clang, or `HXIDE_CC=gcc`):
+With hxide's release for Linux, there's nothing to set up: it has its own clang, and this example is in its `examples/` folder. Run `hxide` there and skip to the ways of opening it below.
+
+From a checkout instead, first build hxide, from the top of the hxide checkout (it needs clang, or `HXIDE_CC=gcc`):
 
 ```sh
 make
@@ -119,7 +121,7 @@ Each field is one key of that section. A target's empty fields hint at what the 
 
 **Building every variant:** **Build > Build All Targets** builds them one after another, `pro-windows` included.
 
-**The Windows variant** needs MinGW-w64 (`sudo apt install gcc-mingw-w64-x86-64`). Its section names the compiler itself, so it cross-compiles while the others use clang:
+**The Windows variant** needs MinGW-w64. hxide's Linux release has it built in; from a checkout, install it (`sudo apt install gcc-mingw-w64-x86-64`). Its section names the compiler itself, so it cross-compiles while the others use clang:
 
 ```ini
 [target pro-windows]
