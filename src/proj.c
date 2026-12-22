@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #include "proj.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <limits.h>
 #include <stdio.h>
@@ -592,6 +593,53 @@ void proj_env_restore(strv *saved) {
         setenv(kv, eq + 1, 1);
     }
     sv_free(saved);
+}
+
+/* the last --target=T or -target T in the flags, as clang takes it; NULL: none */
+static const char *flags_triple(const strv *f, const char *was) {
+    for (int i = 0; i < f->n; i++) {
+        if (starts_with(f->v[i], "--target=")) was = f->v[i] + 9;
+        else if (!strcmp(f->v[i], "-target") && i + 1 < f->n) was = f->v[++i];
+    }
+    return was;
+}
+
+/* what a cross compiler's name says it's for: arm-none-eabi of /opt/arm/bin/arm-none-eabi-gcc-14.exe. malloc'd;
+   NULL for a plain one (gcc, clang-23) */
+static char *cc_triple(const char *cc) {
+    const char *base = cc;
+    for (const char *c = cc; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
+    char *s = xstrdup(base);
+    size_t n = strlen(s);
+    if (ends_with(s, ".exe")) s[n -= 4] = 0;
+    while (n && (isdigit((unsigned char)s[n - 1]) || s[n - 1] == '.')) n--;       /* -14, -14.2 */
+    if (n && s[n] && s[n - 1] == '-') s[n - 1] = 0;
+    static const char *const tools[] = { "-gcc", "-g++", "-cc", "-c++", "-clang", "-clang++" };
+    for (size_t i = 0; i < sizeof tools / sizeof *tools; i++) {
+        if (!ends_with(s, tools[i]) || strlen(s) == strlen(tools[i])) continue;
+        s[strlen(s) - strlen(tools[i])] = 0;
+        return s;
+    }
+    free(s);
+    return NULL;
+}
+
+static int windows_triple(const char *t) {
+    return strstr(t, "windows") || strstr(t, "mingw") || strstr(t, "cygwin") || strstr(t, "msys");
+}
+
+int proj_makes_exe(const project *p, const char *cfg, int host_windows) {
+    const flagset *f = proj_config(p, cfg);
+    const char *t = flags_triple(&p->base.cflags, NULL);
+    if (f) t = flags_triple(&f->cflags, t);
+    t = flags_triple(&p->base.ldflags, t);            /* the link's own flags have the last word */
+    if (f) t = flags_triple(&f->ldflags, t);
+    if (t) return windows_triple(t) != 0;
+    if (strstr(p->cc, "mingw")) return 1;
+    char *c = cc_triple(p->cc);
+    int exe = c ? windows_triple(c) != 0 : host_windows;
+    free(c);
+    return exe;
 }
 
 int proj_clean_dist(const project *p) {

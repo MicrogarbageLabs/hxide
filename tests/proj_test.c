@@ -215,4 +215,42 @@ HXTEST(targets_configs_and_folders) {
     free(cmd);
 }
 
+/* NAME.exe is for Windows programs, whatever system builds them */
+HXTEST(exe_goes_by_what_its_built_for) {
+    static const struct { const char *cc, *cflag, *ldflag; int on_linux, on_windows; } t[] = {
+        { "clang",                          NULL, NULL,                               0, 1 },
+        { "clang-23",                       NULL, NULL,                               0, 1 },
+        { "C:/msys64/ucrt64/bin/gcc.exe",   NULL, NULL,                               0, 1 },
+        { "x86_64-w64-mingw32-gcc",         NULL, NULL,                               1, 1 },
+        { "x86_64-w64-mingw32-gcc-14",      NULL, NULL,                               1, 1 },
+        { "arm-none-eabi-gcc",              NULL, NULL,                               0, 0 },
+        { "C:\\riscv\\bin\\riscv-none-elf-gcc.exe", NULL, NULL,                      0, 0 },
+        { "/usr/bin/aarch64-linux-gnu-gcc-14", NULL, NULL,                            0, 0 },
+        { "clang", "--target=riscv32-unknown-elf", "--target=riscv32-unknown-elf",    0, 0 },
+        { "clang", "--target=riscv32-unknown-elf", NULL,                              0, 0 },
+        { "clang", "--target=x86_64-w64-windows-gnu", NULL,                           1, 1 },
+        { "clang", "-Wall",                 "-static",                                0, 1 },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) {
+        project p = { 0 };
+        p.cc = (char *)t[i].cc;
+        if (t[i].cflag) sv_push(&p.base.cflags, t[i].cflag);
+        if (t[i].ldflag) sv_push(&p.base.ldflags, t[i].ldflag);
+        hxtests_note("%s %s", t[i].cc, t[i].cflag ? t[i].cflag : "");
+        HXCHECK_EQ_INT(proj_makes_exe(&p, "debug", 0), t[i].on_linux);
+        HXCHECK_EQ_INT(proj_makes_exe(&p, "debug", 1), t[i].on_windows);
+        sv_free(&p.base.cflags); sv_free(&p.base.ldflags);
+    }
+
+    pconfig dbg = { 0 };                                             /* "-target T", and a configuration's own */
+    dbg.name = (char *)"debug";
+    project p = { 0 };
+    p.cc = (char *)"clang";
+    p.configs = &dbg; p.nconfigs = 1;
+    sv_push(&p.base.cflags, "--target=x86_64-w64-windows-gnu");
+    sv_push(&dbg.f.cflags, "-target"); sv_push(&dbg.f.cflags, "thumbv7m-none-eabi");
+    HXCHECK_EQ_INT(proj_makes_exe(&p, "debug", 1), 0);
+    sv_free(&p.base.cflags); sv_free(&dbg.f.cflags);
+}
+
 HXTESTS_MAIN()

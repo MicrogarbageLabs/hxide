@@ -236,7 +236,7 @@ exclude = src/gui/**
 
 - **Sources** are `.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.s` and `.S` files. `build/`, `dist/` and hidden directories are never sources.
 - **Patterns** work like `.gitignore`. A name with no slash matches at any depth. A slash anchors it to the root, and a trailing slash matches directories only. `*` stays within a folder and `**` crosses folders. `!` brings back something an earlier line excluded.
-- **Compilers** are `clang` and `clang++` unless `cc =`/`cxx =` in the file (or its target) or `HXIDE_CC`/`HXIDE_CXX` say otherwise. The file wins, so a target that cross-compiles keeps its compiler. A MinGW compiler's programs are named `NAME.exe`, and their tests run under wine when it's installed (see below). C++ objects link with the C++ compiler.
+- **Compilers** are `clang` and `clang++` unless `cc =`/`cxx =` in the file (or its target) or `HXIDE_CC`/`HXIDE_CXX` say otherwise. The file wins, so a target that cross-compiles keeps its compiler. Windows programs are named `NAME.exe`: a MinGW compiler's anywhere, and on Windows whatever isn't built for something else. A program for another system (`--target=riscv32-unknown-elf` in its flags, or `cc = arm-none-eabi-gcc`) keeps its name there too. MinGW programs' tests run under wine when it's installed (see below). C++ objects link with the C++ compiler.
 - **Errors** in the file name the line, and unknown keys are errors.
 
 ### Packages

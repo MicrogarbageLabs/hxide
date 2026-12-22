@@ -148,13 +148,13 @@ static int needs_compile(const job *x) {
     return need;
 }
 
-/* MinGW names what it links NAME.exe whatever -o says, so say it too */
-static const char *exe_ext(const project *p) {
+/* MinGW names what it links NAME.exe whatever -o says, so say it too; a program for something else (a
+   microcontroller's .elf) keeps its name, on Windows as well */
+static const char *exe_ext(const project *p, const char *cfg) {
 #ifdef _WIN32
-    (void)p;
-    return ".exe";                                    /* everything built on Windows is a Windows program */
+    return proj_makes_exe(p, cfg, 1) ? ".exe" : "";
 #else
-    return strstr(p->cc, "mingw") ? ".exe" : "";
+    return proj_makes_exe(p, cfg, 0) ? ".exe" : "";
 #endif
 }
 
@@ -460,7 +460,7 @@ int build(const project *p, const build_opts *o, build_result *r) {
         for (int i = 0; i < nmain; i++) sv_push(&objs, J.v[i].obj);
         r->output = is_lib ? xprintf("dist/%s/lib%s.a", dir, p->output)
                   : is_shared ? xprintf("dist/%s/lib%s.so", dir, p->output)
-                  : xprintf("dist/%s/%s%s", dir, p->output, exe_ext(p));
+                  : xprintf("dist/%s/%s%s", dir, p->output, exe_ext(p, cfg));
         rc = link_one(p, cfg, dir, o, &objs, r->output, is_lib, is_shared, any_cxx, &r->linked);
         sv_free(&objs);
     } else if (!rc && !nmain) {
@@ -482,8 +482,8 @@ int build(const project *p, const build_opts *o, build_result *r) {
         strv roots = { 0 };                                /* hxci: test files with a main of their own */
         for (int i = 0; hxci && i < tests.n; i++) if (hxtests_has_main(tests.v[i])) sv_push(&roots, tests.v[i]);
         if (roots.n < 2) {                                 /* one binary: everything */
-            r->test_binary = hxci ? xprintf("build/%s/run_tests_%s%s", dir, p->name, exe_ext(p))
-                                  : xprintf("build/%s/%s-tests%s", dir, p->name, exe_ext(p));
+            r->test_binary = hxci ? xprintf("build/%s/run_tests_%s%s", dir, p->name, exe_ext(p, cfg))
+                                  : xprintf("build/%s/%s-tests%s", dir, p->name, exe_ext(p, cfg));
             int linked = 0;
             if (!rc) rc = link_one(p, cfg, dir, o, &objs, r->test_binary, 0, 0, tcxx, &linked);
             r->linked |= linked;
@@ -504,7 +504,7 @@ int build(const project *p, const build_opts *o, build_result *r) {
                     if (x && j_is_test(x, &tests) && sv_has(&roots, x->src) && strcmp(x->src, roots.v[k])) continue;
                     sv_push(&mine, objs.v[i]);
                 }
-                char *bin = xprintf("build/%s/run_tests_%s%s", dir, stem, exe_ext(p));
+                char *bin = xprintf("build/%s/run_tests_%s%s", dir, stem, exe_ext(p, cfg));
                 int linked = 0;
                 if (!rc) rc = link_one(p, cfg, dir, o, &mine, bin, 0, 0, tcxx, &linked);
                 r->linked |= linked;
