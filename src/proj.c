@@ -180,10 +180,11 @@ static char *trim(char *s) {
     return s;
 }
 
-/* a # or ; at the start of the line or after a space begins a comment */
+/* a # at the start of the line or after a space begins a comment. Not ;, which a
+   value may hold (a shell command's "a ; b") */
 static void strip_comment(char *s) {
     for (char *c = s; *c; c++)
-        if ((*c == '#' || *c == ';') && (c == s || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; return; }
+        if (*c == '#' && (c == s || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; return; }
 }
 
 static void set_str(char **dst, const char *v) { free(*dst); *dst = xstrdup(v); }

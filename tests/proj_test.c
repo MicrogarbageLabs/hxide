@@ -69,7 +69,7 @@ HXTEST(loads_a_project_and_classifies) {
     HXREQUIRE((dir = px_tmpdir("hxide-proj")));
     put("app.hxproj",
         "# a comment\n"
-        "name = app   ; trailing comment\n"
+        "name = app   # trailing comment\n"
         "kind = lib\n"
         "cflags = -Wall -DX=\"#not a comment\"\n"
         "exclude = third_party/**\n"

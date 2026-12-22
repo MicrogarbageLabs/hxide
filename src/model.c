@@ -185,7 +185,7 @@ int ftree_rows(fnode *root, fnode ***rows) {
 static char *line_value(const char *line, const char *key) {
     char *l = xstrdup(line);
     for (char *c = l; *c; c++)
-        if ((*c == '#' || *c == ';') && (c == l || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; break; }
+        if (*c == '#' && (c == l || c[-1] == ' ' || c[-1] == '\t')) { *c = 0; break; }
     char *s = l;
     while (*s == ' ' || *s == '\t') s++;
     size_t k = strlen(key);
@@ -324,7 +324,7 @@ char *proj_text_set(const char *text, const char *section, const char *key, cons
         while (*v == ' ' || *v == '\t') v++;
         const char *c = NULL;
         for (const char *q = v; *q && !c; q++)
-            if ((*q == '#' || *q == ';') && (q[-1] == ' ' || q[-1] == '\t')) c = q;
+            if (*q == '#' && (q[-1] == ' ' || q[-1] == '\t')) c = q;
         const char *gap = c;
         while (gap && gap > v && (gap[-1] == ' ' || gap[-1] == '\t')) gap--;
         int pad = c && (int)(gap - v) > (int)strlen(value) ? (int)(c - v) - (int)strlen(value) : 1;
@@ -336,7 +336,7 @@ char *proj_text_set(const char *text, const char *section, const char *key, cons
         while (at > from) {
             const char *s = lines.v[at - 1];
             while (*s == ' ' || *s == '\t') s++;
-            if (*s && *s != '#' && *s != ';') break;
+            if (*s && *s != '#') break;
             at--;
         }
         insert_line(&lines, at, xprintf("%s = %s", key, value));
