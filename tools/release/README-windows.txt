@@ -25,7 +25,10 @@ What's here:
                           the MinGW-w64 headers and libraries (UCRT), and the Python that
                           lldb runs its scripts in. hxide puts toolchain\bin first in PATH,
                           so it uses these. A project's cc = or HXIDE_CC still picks another
-                          compiler.
+                          compiler. clang also builds for microcontrollers, ARM and RISC-V:
+                          --target=armv7em-none-eabihf or --target=riscv32-unknown-elf.
+                          There's no C library or runtime for them here, so float on a chip
+                          with no FPU, or 64-bit division, needs one of your own.
     examples\             a small product in two variants: examples\thermostat\TUTORIAL.md
                           goes through it (open the folder: hxide.exe ide --project
                           examples\thermostat)

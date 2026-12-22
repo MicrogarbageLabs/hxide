@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/release-windows.sh LLVM-MINGW-ZIP [VERSION] -- hxide's self-contained Windows release:
+# tools/release-windows.sh LLVM-MINGW-ZIP CLANG-EXE [VERSION] -- hxide's self-contained Windows release:
 #
 #   hxide-VERSION-windows-x86_64/
 #     hxide.exe                 hxide itself (release build, cross-compiled here with MinGW-w64)
@@ -12,14 +12,17 @@
 #
 # and the same as a .zip beside it, in dist/release-pkg/. LLVM-MINGW-ZIP is llvm-mingw's
 # Windows-hosted release (llvm-mingw-DATE-ucrt-x86_64.zip from
-# github.com/mstorsjo/llvm-mingw/releases). Needs x86_64-w64-mingw32-gcc (sudo apt install
+# github.com/mstorsjo/llvm-mingw/releases). CLANG-EXE is the clang-23.exe that
+# tools/release/build-clang-windows.ps1 makes, which takes the place of llvm-mingw's: that one
+# has no RISC-V, so it can't build MicrogarbageOS's guests. Needs x86_64-w64-mingw32-gcc (sudo apt install
 # mingw-w64), unzip and zip.
 set -eu
-[ $# -ge 1 ] || { echo "usage: tools/release-windows.sh LLVM-MINGW-ZIP [VERSION]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: tools/release-windows.sh LLVM-MINGW-ZIP CLANG-EXE [VERSION]" >&2; exit 2; }
 ZIP_IN=$(realpath "$1")
+CLANG_IN=$(realpath "$2")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
-VER=${2:-$(git describe --tags --always --dirty)}
+VER=${3:-$(git describe --tags --always --dirty)}
 NAME=hxide-$VER-windows-x86_64
 PKG=$REPO/dist/release-pkg
 OUT=$PKG/$NAME
@@ -57,6 +60,16 @@ done
 rm -rf "$M"/python/lib/python3*/test "$M"/python/lib/python3*/idlelib "$M"/python/lib/python3*/tkinter \
        "$M"/python/lib/python3*/turtledemo "$M"/python/lib/python3*/ensurepip
 cp -a "$M"/. "$TC/"
+
+# ---- clang with RISC-V, in place of llvm-mingw's ---------------------------------------------------
+# The same LLVM: it uses the headers in lib/clang/<major>. clang.exe, x86_64-w64-mingw32-gcc.exe and
+# the rest are wrappers that start clang-<major>.exe, so this is the one file to change.
+CLANG_OUT=$TC/bin/clang-$(ls "$M/lib/clang" | head -1).exe
+[ -f "$CLANG_OUT" ] || { echo "release-windows.sh: no $(basename "$CLANG_OUT") in $TOP" >&2; exit 1; }
+[ "$(basename "$CLANG_IN")" = "$(basename "$CLANG_OUT")" ] ||
+    { echo "release-windows.sh: $TOP has $(basename "$CLANG_OUT"), not $(basename "$CLANG_IN")" >&2; exit 1; }
+grep -q 'riscv32' "$CLANG_IN" || { echo "release-windows.sh: $CLANG_IN has no RISC-V" >&2; exit 1; }
+cp "$CLANG_IN" "$CLANG_OUT"
 
 # ---- licenses --------------------------------------------------------------------------------------
 LIC=$OUT/LICENSES

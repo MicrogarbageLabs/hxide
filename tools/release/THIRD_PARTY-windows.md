@@ -2,7 +2,7 @@
 
 hxide itself is public domain, under CC0 1.0: `hxide-LICENSE.txt`.
 
-hxide's Windows folder includes llvm-mingw, so that nothing else needs installing. Nothing in it is changed, except that the parts for other processors (ARM and 32-bit x86) and for Linux targets are left out, as are Python's tests and tkinter. Each part stays under its own license, whose text is in this folder.
+hxide's Windows folder includes llvm-mingw, so that nothing else needs installing. Two things in it are changed. Its runtimes and wrappers for other Windows processors (ARM and 32-bit x86) and for Linux targets are left out, as are Python's tests and tkinter. And `toolchain/bin/clang-@LLVM@.exe` is built by hxide from LLVM's unmodified source, for x86, ARM, AArch64 and RISC-V, since llvm-mingw's clang has no RISC-V. Each part stays under its own license, whose text is in this folder.
 
 | What | Where in the release | Version | From | License |
 |---|---|---|---|---|
