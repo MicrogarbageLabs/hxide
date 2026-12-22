@@ -114,6 +114,10 @@ void proj_env(const project *p, strv *saved);
 void proj_env_restore(strv *saved);
 const flagset *proj_config(const project *p, const char *cfg);   /* NULL: no such config */
 char *proj_outdir(const project *p, const char *cfg);           /* "<cfg>", or "<target>/<cfg>" */
+/* Does cfg make Windows programs (named NAME.exe)? What the project says it builds for decides: --target= (or
+   -target) in its flags, else the compiler's name (x86_64-w64-mingw32-gcc, arm-none-eabi-gcc). When neither
+   says, it's for the system hxide runs on: a Windows one if host_windows. */
+int   proj_makes_exe(const project *p, const char *cfg, int host_windows);
 /* Removes what hxide makes in dist/ (each config's and target's folder, packages/), and dist/ itself only
    if that empties it: a project may keep files of its own there. The root must be the current directory. */
 int  proj_clean_dist(const project *p);
