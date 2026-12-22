@@ -1,6 +1,6 @@
 # hxide
 
-A small IDE and debugger for C, C++ and Rust on Linux and Windows, drawn with [hxui](../hxui) on the GPU.
+A small IDE and debugger for C, C++ and Rust on Linux and Windows, drawn with [hxui](https://github.com/MicrogarbageLabs/hxui) on the GPU.
 
 **Download:** the [releases](https://github.com/MicrogarbageLabs/hxide/releases) have a folder for Linux and one for Windows, each with its own clang, lld, lldb-dap and clangd, so nothing else needs installing.
 
