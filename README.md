@@ -129,11 +129,13 @@ tools/release.sh LLVM-23.1.8-Linux-X64.tar.zst \
 
 The first is from [LLVM's releases](https://github.com/llvm/llvm-project/releases), the second from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases), in the Python version of LLVM's `lib/python3.N`, and the third from [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases), on the same LLVM version: its MinGW-w64 headers and libraries let the bundled clang build Windows programs too, as `x86_64-w64-mingw32-gcc`. The folder has `examples/`, which build with it alone. Programs built with the release need the glibc of the machine it was made on, or newer.
 
-`tools/release-windows.sh` makes `hxide-VERSION-windows-x86_64/` and its `.zip`: `hxide.exe`, cross-compiled here, with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)'s Windows toolchain for x64 (clang, lld, lldb-dap, clangd, the MinGW-w64 headers and libraries, and the Python lldb uses), trimmed of the other processors, and `examples/`, whose thermostat project there builds both its variants for Windows.
+`tools/release-windows.sh` makes `hxide-VERSION-windows-x86_64/` and its `.zip`: `hxide.exe`, cross-compiled here, with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)'s Windows toolchain for x64 (clang, lld, lldb-dap, clangd, the MinGW-w64 headers and libraries, and the Python lldb uses), trimmed of the other Windows processors, and `examples/`, whose thermostat project there builds both its variants for Windows.
 
 ```sh
-tools/release-windows.sh llvm-mingw-20261215-ucrt-x86_64.zip v0.2.0
+tools/release-windows.sh llvm-mingw-20261215-ucrt-x86_64.zip clang-23.exe v0.2.0
 ```
+
+llvm-mingw's clang can't build RISC-V programs, so one built here takes its place: `clang-23.exe`, for x86, ARM, AArch64 and RISC-V, made on Windows by `tools\release\build-clang-windows.ps1` from the source of the same LLVM version (an hour or so, and about 5 GB of disk). Everything else in the toolchain stays llvm-mingw's. When llvm-mingw moves to a new LLVM, change the version there and build it again.
 
 One check can't be made here: lldb under wine doesn't stop at breakpoints, so debugging on Windows is checked on Windows itself.
 
