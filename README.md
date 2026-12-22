@@ -4,6 +4,15 @@ A small IDE and debugger for C, C++ and Rust on Linux and Windows, drawn with [h
 
 **Download:** the [releases](https://github.com/MicrogarbageLabs/hxide/releases) have a folder for Linux and one for Windows, each with its own clang, lld, lldb-dap and clangd, so nothing else needs installing.
 
+![hxide with the thermostat example open: the project tree, main.c with clangd ready, and a build in the output pane](docs/screenshots/editor.png)
+
+| Tests | Debugging |
+|---|---|
+| ![The thermostat's seven hxci tests passing in the output pane](docs/screenshots/tests.png) | ![Stopped at a breakpoint in thermo_tick, with watches and the call stack's frames and locals](docs/screenshots/debug.png) |
+| Each test runs in its own process, and the results show in the output pane. | Stopped at a breakpoint: watches, and a call stack whose frames open to their locals. |
+
+The screenshots are of [examples/thermostat](examples/thermostat/), on Linux.
+
 The plan:
 - **A project is a folder.** The root is the directory the project file is in. Every source file under it is built unless it's marked excluded, so there's no file list to maintain. A Rust project is just its `Cargo.toml`.
 - **Clang builds**, debug and release. Objects go to `build/`, and what you ship goes to `dist/`, so the source tree stays clean.
