@@ -8,6 +8,48 @@ on:
   workflow_dispatch:
 
 jobs:
+  # make test: the Makefile bootstraps build/boot/hxide, which runs its own unit tests, then
+  # tests/run.sh builds throwaway projects with it. clang and lldb (lldb-dap-18) are there so
+  # the debugger test runs; MinGW-w64, wine and zip for run.sh's Windows checks; python3 and
+  # cargo come with the runner. Then the windows target's tests, cross-built, under wine.
+  linux:
+    name: Linux gcc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hxide
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxui
+          path: hxui
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxci
+          path: hxci
+      - name: Install clang, lldb, MinGW-w64, wine and zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lldb gcc-mingw-w64-x86-64 wine zip
+      - name: Versions
+        run: |
+          gcc --version | head -n 1
+          clang --version | head -n 1
+          x86_64-w64-mingw32-gcc --version | head -n 1
+          wine --version
+          ls /usr/bin/lldb-dap* || true
+          command -v cargo python3
+          git -C hxui log --oneline -1
+          git -C hxci log --oneline -1
+      - name: Test
+        working-directory: hxide
+        run: make test
+      - name: Windows tests under wine
+        working-directory: hxide
+        env:
+          WINEDEBUG: -all
+        run: build/boot/hxide test release -t windows
+
   # Natively under MSYS2 (MinGW-w64 gcc, UCRT): the Makefile bootstraps build/boot/hxide.exe,
   # which builds the windows target's tests and runs them as plain Windows programs. clang,
   # lldb (lldb-dap) and python3 are there so the debugger and LSP tests run rather than skip.
