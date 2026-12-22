@@ -9,7 +9,7 @@ on:
 
 jobs:
   # make test: the Makefile bootstraps build/boot/hxide, which runs its own unit tests, then
-  # tests/run.sh builds throwaway projects with it. clang and lldb (lldb-dap-18) are there so
+  # tests/run.sh builds throwaway projects with it. clang and lldb (lldb-dap) are there so
   # the debugger test runs; MinGW-w64, wine and zip for run.sh's Windows checks; python3 and
   # cargo come with the runner. Then the windows target's tests, cross-built, under wine.
   linux:
