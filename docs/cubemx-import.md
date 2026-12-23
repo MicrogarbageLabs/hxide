@@ -84,7 +84,7 @@ libs    = m                                             # cubemx
 ## The compiler: clang and the release's Cortex-M runtimes
 
 By default the import writes `cc = clang`, `--target=arm-none-eabi` and CubeMX's own `-mcpu`, `-mfpu` and `-mfloat-abi`, in cflags and ldflags both. It drops `--specs=nano.specs`, because the runtimes' C library is newlib-nano. It turns `--specs=nosys.specs` into `libs = nosys`, and puts the map file in `build/`. The release brings the rest, built by `tools/release/cortex-m-runtimes.sh` from Ubuntu's `gcc-arm-none-eabi` and `libnewlib-arm-none-eabi`:
-- **`toolchain/lib/clang-runtimes/`:**
+- **`toolchain/lib/clang-runtimes/arm-none-eabi/`** (not `lib/clang-runtimes` itself, where clang looks for every bare-metal target, RISC-V too):
   - `multilib.yaml`, which clang reads to pick a variant from the target triple, `-mfpu` and `-mfloat-abi`;
   - newlib's headers, once, in `include/`;
   - per variant, `thumb/<variant>/lib/`: newlib-nano as `libc.a`, `libm`, `libnosys`, `libgcc`, and a `crt0.o` with `crti.o` and `crtn.o` linked into it, because newlib's `__libc_init_array` calls `_init`.

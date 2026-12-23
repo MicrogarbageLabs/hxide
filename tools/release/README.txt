@@ -29,7 +29,7 @@ What's here:
                           and GCC's runtime and libstdc++ (for C++)
     toolchain/mingw/      MinGW-w64 for x64: with cc = x86_64-w64-mingw32-gcc a target
                           builds Windows programs (their tests run under wine, if you have it)
-    toolchain/lib/clang-runtimes/
+    toolchain/lib/clang-runtimes/arm-none-eabi/
                           newlib-nano and libgcc for Cortex-M microcontrollers: clang builds
                           for them with --target=arm-none-eabi -mcpu=cortex-m7 (and -mfpu,
                           -mfloat-abi). hxide import cubemx turns an STM32CubeMX project (its

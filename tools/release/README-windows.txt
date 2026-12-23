@@ -27,7 +27,7 @@ What's here:
                           so it uses these. A project's cc = or HXIDE_CC still picks another
                           compiler. clang also builds for microcontrollers: Cortex-M with
                           --target=arm-none-eabi -mcpu=cortex-m7 (and -mfpu, -mfloat-abi), with
-                          newlib-nano and libgcc from toolchain\lib\clang-runtimes, and RISC-V
+                          newlib-nano and libgcc from toolchain\lib\clang-runtimes\arm-none-eabi, and RISC-V
                           with --target=riscv32-unknown-elf (no C library or runtime for it here
                           yet). hxide.exe import cubemx turns an STM32CubeMX project (its CMake
                           output) into a project, a target per core.

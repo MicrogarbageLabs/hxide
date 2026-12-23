@@ -2,7 +2,9 @@
 # tools/release/cortex-m-runtimes.sh TOOLCHAIN-DIR LICENSES-DIR -- what the bundled clang needs to link
 # programs for Cortex-M microcontrollers (CubeMX's, and any --target=arm-none-eabi -mcpu=cortex-mN project):
 #
-#   TOOLCHAIN-DIR/lib/clang-runtimes/
+#   TOOLCHAIN-DIR/lib/clang-runtimes/arm-none-eabi/
+#                               (not lib/clang-runtimes itself: that's where clang looks for every bare-metal
+#                               target, RISC-V's too, which would then find only ARM's variants)
 #     multilib.yaml             which variant a program's -mcpu, -mfpu and -mfloat-abi take (clang reads it)
 #     include/                  newlib's headers, shared by every variant
 #     thumb/v7e-m+dp/hard/lib/  ... one per variant: newlib-nano (as libc.a), libm, libnosys, libgcc and
@@ -24,8 +26,8 @@ GCCV=$(arm-none-eabi-gcc -dumpversion)
 G=/usr/lib/gcc/arm-none-eabi/$GCCV
 NL=/usr/lib/arm-none-eabi/newlib
 [ -d "$NL" ] || NL=/usr/lib/arm-none-eabi/lib
-R=$TC/lib/clang-runtimes
-rm -rf "$R"
+R=$TC/lib/clang-runtimes/arm-none-eabi
+rm -rf "$TC/lib/clang-runtimes"
 mkdir -p "$R/include" "$TC/bin" "$LIC"
 
 # the headers: newlib's, with newlib-nano's newlib.h (its configuration), without libstdc++'s
@@ -78,7 +80,7 @@ Mappings:
 EOF
 
 # clang reads this for --target=arm-none-eabi (after clang.cfg, so its --sysroot wins)
-printf -- '--sysroot=<CFGDIR>/../lib/clang-runtimes\n-idirafter <CFGDIR>/../lib/clang-runtimes/include\n-fuse-ld=lld\n-rtlib=libgcc\n-unwindlib=none\n' \
+printf -- '--sysroot=<CFGDIR>/../lib/clang-runtimes/arm-none-eabi\n-idirafter <CFGDIR>/../lib/clang-runtimes/arm-none-eabi/include\n-fuse-ld=lld\n-rtlib=libgcc\n-unwindlib=none\n' \
     > "$TC/bin/arm-unknown-none-eabi.cfg"
 
 # their licenses: newlib's (BSD-style, several), and GCC's runtime (GPL 3 with the GCC Runtime Library Exception)

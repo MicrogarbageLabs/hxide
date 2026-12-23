@@ -148,6 +148,9 @@ jobs:
           "$H" build release -t cm4
           arm-none-eabi-readelf -A dist/cm7/release/h745_CM7.elf | grep "Tag_FP_arch: FPv5/FP-D16"
           arm-none-eabi-readelf -A dist/cm4/release/h745_CM4.elf | grep "Tag_FP_arch: VFPv4-D16"
+          # ARM's runtimes are only for ARM: a RISC-V compile finds nothing of theirs, and says nothing
+          printf 'int f(int a) { return a * 3; }\n' > r.c
+          "$(dirname "$H")/toolchain/bin/clang" --target=riscv32-unknown-elf -Werror -c r.c -o r.o
       - name: Checksums
         working-directory: hxide/dist/release-pkg
         run: |
