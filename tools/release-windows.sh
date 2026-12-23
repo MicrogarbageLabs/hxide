@@ -6,6 +6,8 @@
 #     include/hxtest.h          the unit-test header projects without hxci use
 #     toolchain/                llvm-mingw for x86_64: clang, lld, ar, lldb-dap and clangd, the
 #                               MinGW-w64 headers and libraries, and the Python lldb runs
+#                               (and lib/clang-runtimes: newlib-nano and libgcc for Cortex-M, from this
+#                               machine's gcc-arm-none-eabi and libnewlib-arm-none-eabi: cortex-m-runtimes.sh)
 #     examples/                 hxide's examples, their variants made Windows programs
 #     LICENSES/                 each component's license, and THIRD_PARTY.md naming them
 #     README.txt
@@ -71,6 +73,10 @@ CLANG_OUT=$TC/bin/clang-$(ls "$M/lib/clang" | head -1).exe
 grep -q 'riscv32' "$CLANG_IN" || { echo "release-windows.sh: $CLANG_IN has no RISC-V" >&2; exit 1; }
 cp "$CLANG_IN" "$CLANG_OUT"
 
+# ---- Cortex-M microcontrollers: newlib-nano and libgcc for clang ---------------------------------
+CM=$("$REPO/tools/release/cortex-m-runtimes.sh" "$TC" "$OUT/LICENSES")
+ARMGCC=${CM% *}; NEWLIB=${CM#* }
+
 # ---- licenses --------------------------------------------------------------------------------------
 LIC=$OUT/LICENSES
 cp "$REPO/tools/release/llvm-mingw-LICENSE.txt" "$LIC/llvm-mingw-LICENSE.txt"   # its own scripts and wrappers
@@ -85,7 +91,7 @@ cp "$REPO/LICENSE" "$LIC/hxide-LICENSE.txt"
 LLVMV=$(ls "$M/lib/clang" | head -1)
 PYV=$(basename "$(dirname "$PYLIC")" | sed 's/python//')
 MINGWV=$(echo "$TOP" | sed 's/^llvm-mingw-\([0-9]*\)-.*/\1/')
-sed -e "s/@MINGW@/$MINGWV/g" -e "s/@LLVM@/$LLVMV/g" -e "s/@PYTHON@/$PYV/g" \
+sed -e "s/@MINGW@/$MINGWV/g" -e "s/@LLVM@/$LLVMV/g" -e "s/@PYTHON@/$PYV/g" -e "s/@ARMGCC@/$ARMGCC/g" -e "s/@NEWLIB@/$NEWLIB/g" \
     "$REPO/tools/release/THIRD_PARTY-windows.md" > "$LIC/THIRD_PARTY.md"
 sed -e "s/@VER@/$VER/g" "$REPO/tools/release/README-windows.txt" | sed 's/$/\r/' > "$OUT/README.txt"
 

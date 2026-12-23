@@ -103,6 +103,7 @@ jobs:
           sudo apt-get install -y clang gcc-mingw-w64-x86-64 zstd xz-utils unzip zip \
               libc6-dev libcrypt-dev linux-libc-dev libgcc-$GCCV-dev libstdc++-$GCCV-dev \
               libncurses6 libtinfo6
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
           git -C hxui log --oneline -1
           git -C hxci log --oneline -1
       - name: Download LLVM, Python and llvm-mingw
@@ -137,6 +138,16 @@ jobs:
           ../../hxide test -t pro
           ../../hxide build -t pro-windows
           file dist/pro-windows/debug/thermostat.exe
+      - name: Check the Linux package builds a CubeMX dual-core project for both cores, with its own clang
+        run: |
+          hxide/tests/cubemx/make-tree.sh "$RUNNER_TEMP/h745" dual
+          cd "$RUNNER_TEMP/h745"
+          H="$GITHUB_WORKSPACE/hxide/dist/release-pkg/hxide-${{ steps.v.outputs.ver }}-linux-x86_64/hxide"
+          "$H" import cubemx
+          "$H" build release -t cm7
+          "$H" build release -t cm4
+          arm-none-eabi-readelf -A dist/cm7/release/h745_CM7.elf | grep "Tag_FP_arch: FPv5/FP-D16"
+          arm-none-eabi-readelf -A dist/cm4/release/h745_CM4.elf | grep "Tag_FP_arch: VFPv4-D16"
       - name: Checksums
         working-directory: hxide/dist/release-pkg
         run: |

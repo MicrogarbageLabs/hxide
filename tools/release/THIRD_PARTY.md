@@ -2,7 +2,7 @@
 
 hxide itself is public domain, under CC0 1.0: `hxide-LICENSE.txt`.
 
-hxide's release folder includes the software below so that nothing else needs installing. Nothing in it is changed, except that symbols are stripped from the LLVM programs and the parts hxide doesn't use are left out (Python's tests and tkinter, for one). Each one stays under its own license, whose text is in this folder.
+hxide's release folder includes the software below so that nothing else needs installing. Nothing in it is changed, except that symbols are stripped from the LLVM programs and debug information from the Cortex-M libraries, crti.o and crtn.o are linked into each Cortex-M crt0.o, and the parts hxide doesn't use are left out (Python's tests and tkinter, for one). Each one stays under its own license, whose text is in this folder.
 
 | What | Where in the release | Version | From | License |
 |---|---|---|---|---|
@@ -14,7 +14,9 @@ hxide's release folder includes the software below so that nothing else needs in
 | libxcrypt: crypt.h and libcrypt | `toolchain/sysroot` | @XCRYPT@ (Ubuntu's libcrypt-dev) | https://github.com/besser82/libxcrypt | GNU LGPL 2.1 or later: `libxcrypt-copyright.txt` |
 | Linux's user-space API headers | `toolchain/sysroot/usr/include/linux`, `asm`, `asm-generic`, ... | @LINUX@ (Ubuntu's linux-libc-dev) | https://www.kernel.org/ | GPL 2 with the Linux syscall note, which places programs using them outside the GPL: `linux-headers-copyright.txt`, `GPL-2.txt` |
 | GCC's runtime: libgcc, crtbegin/crtend, libgcc_s, libstdc++ and its headers | `toolchain/sysroot/usr/lib/gcc`, `toolchain/sysroot/usr/include/c++` | @GCC@ (Ubuntu's libgcc-dev, libstdc++-dev) | https://gcc.gnu.org/ | GPL 3 with the GCC Runtime Library Exception, which lets programs built with them use any license: `gcc-runtime-copyright.txt`, `GPL-3.txt` |
+| newlib-nano, the C library for Cortex-M microcontrollers, with its headers and libm and libnosys | `toolchain/lib/clang-runtimes/` | @NEWLIB@ (Ubuntu's libnewlib-arm-none-eabi) | https://sourceware.org/newlib/ | BSD-style and other permissive licenses, file by file: `newlib-copyright.txt` |
+| GCC's runtime for Cortex-M: libgcc, crti/crtn (linked into crt0.o) and crtbegin/crtend | `toolchain/lib/clang-runtimes/thumb/*/lib/` | @ARMGCC@ (Ubuntu's gcc-arm-none-eabi) | https://gcc.gnu.org/ | GPL 3 with the GCC Runtime Library Exception, which lets programs built with them use any license: `gcc-arm-none-eabi-copyright.txt`, `GPL-3.txt` |
 
-Source code for each is available from the projects above, and for the Ubuntu packages with `apt source PACKAGE` or from https://launchpad.net/ubuntu/+source/PACKAGE (glibc, libxcrypt, linux, gcc-13).
+Source code for each is available from the projects above, and for the Ubuntu packages with `apt source PACKAGE` or from https://launchpad.net/ubuntu/+source/PACKAGE (glibc, libxcrypt, linux, gcc-13, newlib, gcc-arm-none-eabi).
 
 Programs you build with this release link these runtimes the same way they would with a system compiler: their exceptions mean your program's license is your own choice.

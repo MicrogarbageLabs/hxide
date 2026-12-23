@@ -14,6 +14,8 @@
 #                               x86_64-w64-mingw32-gcc (or -clang, -g++), it reads
 #                               x86_64-w64-windows-gnu.cfg, which points it here
 #     examples/                 hxide's examples, which build with the above alone
+#                               (toolchain/lib/clang-runtimes: newlib-nano and libgcc for Cortex-M
+#                               microcontrollers, from Ubuntu's ARM packages: see cortex-m-runtimes.sh)
 #     LICENSES/                 each component's license, and THIRD_PARTY.md naming them
 #     README.txt
 #
@@ -162,6 +164,10 @@ ln -sfn usr/lib "$SR/lib"     # /lib/x86_64-linux-gnu/... in the scripts, inside
 rm -rf "$SR/usr/lib/gcc/$MA/$GCCV/include" "$SR/usr/lib/gcc/$MA/$GCCV/plugin"
 find "$SR" -xtype l -delete   # links to what isn't in the sysroot (gcc's lto plugin, ...)
 
+# ---- Cortex-M microcontrollers: newlib-nano and libgcc for clang ---------------------------------
+CM=$("$REPO/tools/release/cortex-m-runtimes.sh" "$TC" "$OUT/LICENSES")
+ARMGCC=${CM% *}; NEWLIB=${CM#* }
+
 # ---- licenses ------------------------------------------------------------------------------------
 LIC=$OUT/LICENSES
 for f in "$REPO"/tools/release/llvm/*.TXT; do cp "$f" "$LIC/LLVM-$(basename "$f")"; done
@@ -182,6 +188,7 @@ sed -e "s/@LLVM@/$(echo "$TOP" | sed 's/^LLVM-\([0-9.]*\)-.*/\1/')/g" -e "s/@GLI
     -e "s/@LINUX@/$linux/g" -e "s/@GCC@/$gccv/g" -e "s/@PYTHON@/$(basename "$PY_TAR" | sed 's/^cpython-\([^-]*\)-.*/\1/')/g" \
     -e "s/@MINGW@/$(basename "$MW" | sed 's/^llvm-mingw-\([0-9]*\)-.*/\1/')/g" \
     -e "s/@NCURSES@/$(dpkg-query -W -f='${Version}' libncurses6)/g" -e "s/@XCRYPT@/$(dpkg-query -W -f='${Version}' libcrypt-dev)/g" \
+    -e "s/@ARMGCC@/$ARMGCC/g" -e "s/@NEWLIB@/$NEWLIB/g" \
     "$REPO/tools/release/THIRD_PARTY.md" > "$LIC/THIRD_PARTY.md"
 sed -e "s/@VER@/$VER/g" -e "s/@GLIBC@/$(echo "$glibc" | cut -d- -f1)/g" "$REPO/tools/release/README.txt" > "$OUT/README.txt"
 

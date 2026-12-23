@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700
 #include "build.h"
 #include "cargo.h"
+#include "cubemx.h"
 #include "dist.h"
 #include "keil.h"
 #include "proj.h"
@@ -34,6 +35,8 @@ static const char *USAGE =
     "                                        and stripped, their files, dist/packages/FOLDER/ and .tar.gz or .zip\n"
     "  keil [CONFIG] [-o FILE]               write (or update) NAME.uvprojx for Keil µVision 5:\n"
     "                                        one µVision target per target, with CONFIG's flags\n"
+    "  import cubemx [DIR] [--gcc]           write (or update) NAME.hxproj from STM32CubeMX's CMake project in DIR:\n"
+    "                                        a target per core, built with clang (--gcc: CubeMX's arm-none-eabi-gcc)\n"
     "\n"
     "CONFIG is debug (the default), release, or a [config NAME] of the project's.\n"
     "With targets, -t TARGET picks one (default: the first) and --all-targets does each in turn;\n"
@@ -54,6 +57,27 @@ static const char *wine_cmd(void) {
     const char *w = getenv("HXIDE_WINE");
     if (w && *w) return strcmp(w, "none") && find_in_path(w) ? w : NULL;
     return find_in_path("wine") ? "wine" : NULL;
+}
+
+/* import cubemx [DIR] [--gcc] */
+static int cmd_import(int argc, char **argv) {
+    if (argc < 1 || strcmp(argv[0], "cubemx")) { fprintf(stderr, "hxide: import what? (hxide import cubemx [DIR])\n"); return 2; }
+    const char *dir = ".";
+    int compiler = CUBEMX_CLANG;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--gcc")) compiler = CUBEMX_GCC;
+        else if (argv[i][0] != '-') dir = argv[i];
+        else { fprintf(stderr, "hxide: import cubemx: unknown option '%s'\n", argv[i]); return 2; }
+    }
+    cubemx_result r;
+    char err[1024];
+    if (cubemx_import(dir, compiler, &r, err, sizeof err)) { fprintf(stderr, "hxide: %s\n", err); return 1; }
+    printf("%s %s: ", r.created ? "wrote" : "updated", r.file);
+    for (int i = 0; i < r.targets.n; i++) printf("%s%s", i ? ", " : "", r.targets.v[i]);
+    printf(" (%s)\n", compiler == CUBEMX_GCC ? "arm-none-eabi-gcc" : "clang");
+    for (int i = 0; i < r.notes.n; i++) printf("note: %s\n", r.notes.v[i]);
+    cubemx_result_free(&r);
+    return 0;
 }
 
 static int cmd_init(int argc, char **argv) {
@@ -292,6 +316,7 @@ int main(int argc, char **argv) {
     const char *cmd = argv[i++];
     if (!strcmp(cmd, "ide")) return ui_main(proj_path, argc - i, argv + i);
     if (!strcmp(cmd, "init")) return cmd_init(argc - i, argv + i);
+    if (!strcmp(cmd, "import")) return cmd_import(argc - i, argv + i);
 
     build_opts o = { "debug", 0, 0, 0 };
     const char *filter_name = NULL;

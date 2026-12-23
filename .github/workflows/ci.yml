@@ -27,10 +27,11 @@ jobs:
         with:
           repository: MicrogarbageLabs/hxci
           path: hxci
-      - name: Install clang, lldb, MinGW-w64, wine and zip
+      - name: Install clang, lldb, MinGW-w64, wine, zip and ARM GCC
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lldb gcc-mingw-w64-x86-64 wine zip
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: Versions
         run: |
           gcc --version | head -n 1

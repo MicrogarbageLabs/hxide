@@ -398,6 +398,33 @@ out=$("$HX" -p "$S_DIR" symbols 2>/dev/null); check 'echo "$out" | grep -q "macr
 out=$("$HX" -p "$S_DIR" symbols nothing_here 2>&1); check '[ $? -eq 1 ] && echo "$out" | grep -q "0 symbols"' "an unknown name exits 1: $out"
 rm -rf "$S_DIR"
 
+# ---- import cubemx: STM32CubeMX's CMake project as a project file ----------------------------
+P=$T/h745; "$REPO/tests/cubemx/make-tree.sh" $P dual && cd $P
+out=$("$HX" import cubemx 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^wrote .*/h745.hxproj: cm7, cm4 (clang)$"' "import cubemx: a target per core, the main one first: $out"
+out=$("$HX" targets 2>&1); check 'echo "$out" | grep -q "^target   cm7 -> h745_CM7.elf  (the default)" && echo "$out" | grep -q "^target   cm4 -> h745_CM4.elf"' "each core's program is its .elf: $out"
+out=$("$HX" files -t cm7 2>&1); check 'echo "$out" | grep -q "^src      CM7/Core/Src/main.c" && ! echo "$out" | grep -q "CM4/" && echo "$out" | grep -q "^src      Common/Src/system_stm32h7xx_dualcore_boot_cm4_cm7.c" && echo "$out" | grep -q "^excluded Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sai.c" && echo "$out" | grep -q "^excluded Drivers/CMSIS/DSP/"' "cm7 builds its own folder, the shared ones, and none of what CubeMX doesn't use: $out"
+check 'grep -q "^cflags  = .*-mcpu=cortex-m4 -mfpu=fpv4-sp-d16" h745.hxproj && grep -q "^defines = CORE_CM4 " h745.hxproj && grep -q "^ldflags = .*-T CM4/STM32H745ZITX_FLASH.ld" h745.hxproj' "the M4's own flags, define and linker script"
+printf 'int mine;\n' > CM7/Core/Src/mine.c
+out=$("$HX" files -t cm7 2>&1); check 'echo "$out" | grep -q "^src      CM7/Core/Src/mine.c"' "a file added to a core's folder builds with no import: $out"
+sed -i 's/^\[target cm7\]$/[target cm7]\ndefines = MGOS_VM=1/' h745.hxproj
+sed -i 's|^\(    ${CMAKE_CURRENT_SOURCE_DIR}/../../../Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_gpio.c\)$|\1\n    ${CMAKE_CURRENT_SOURCE_DIR}/../../../Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sai.c|' CM7/cmake/stm32cubemx/CMakeLists.txt
+out=$("$HX" import cubemx 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "^updated " && grep -q "^defines = MGOS_VM=1$" h745.hxproj' "importing again keeps a line of your own: $out"
+out=$("$HX" files -t cm7 2>&1); check 'echo "$out" | grep -q "^src      Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sai.c" && echo "$out" | grep -q "^src      CM7/Core/Src/mine.c"' "... and takes CubeMX's change (a HAL module now used), still building your file: $out"
+out=$("$HX" files -t cm4 2>&1); check 'echo "$out" | grep -q "^excluded Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_sai.c"' "... for that core only: $out"
+cp h745.hxproj h745.before; "$HX" import cubemx >/dev/null 2>&1; check 'cmp -s h745.before h745.hxproj' "importing with nothing changed changes nothing"
+rm -f h745.before CM7/Core/Src/mine.c
+if command -v arm-none-eabi-gcc >/dev/null && command -v arm-none-eabi-readelf >/dev/null; then
+    out=$("$HX" import cubemx --gcc 2>&1 && "$HX" build -t cm7 2>&1 && "$HX" build release -t cm4 2>&1)
+    check '[ $? -eq 0 ] && arm-none-eabi-readelf -A dist/cm7/debug/h745_CM7.elf | grep -q "Tag_FP_arch: FPv5/FP-D16" && arm-none-eabi-readelf -A dist/cm4/release/h745_CM4.elf | grep -q "Tag_FP_arch: VFPv4-D16"' "--gcc: both cores built by arm-none-eabi-gcc, each for its own FPU: $out"
+else
+    echo "skip: import cubemx --gcc builds (no arm-none-eabi-gcc)"
+fi
+P=$T/h743; "$REPO/tests/cubemx/make-tree.sh" $P single && cd $P
+out=$("$HX" import cubemx 2>&1); check '[ $? -eq 0 ] && echo "$out" | grep -q "h743.hxproj: cm7 (clang)" && ! grep -q "^folder" h743.hxproj && grep -q "^exclude = Drivers/CMSIS/ " h743.hxproj' "a single core with its startup file at the top: the whole folder, narrowed: $out"
+mkdir -p $T/notcubemx && cd $T/notcubemx && printf 'int x;\n' > a.c
+out=$("$HX" import cubemx 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "Toolchain/IDE: CMake"' "a folder that isn't a CubeMX CMake project says how to make one: $out"
+cd $T/hello
+
 # ---- no compiler -----------------------------------------------------------------------
 out=$(HXIDE_CC=no-such-cc "$HX" build 2>&1); check '[ $? -ne 0 ] && echo "$out" | grep -q "can.t find the C compiler .no-such-cc."' "a missing compiler is named: $out"
 
