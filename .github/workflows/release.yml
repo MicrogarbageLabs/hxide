@@ -32,7 +32,7 @@ env:
   PY_TAR: cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
   MINGW_RELEASE: '20261215'
   MINGW_ZIP: llvm-mingw-20261215-ucrt-x86_64.zip
-  MINGW_SHA256: ''                        # llvm-mingw publishes no checksums: pinned after the first build
+  MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797   # llvm-mingw publishes none: from the first build
   GH_TOKEN: ${{ github.token }}
 
 jobs:
