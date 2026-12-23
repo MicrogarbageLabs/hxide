@@ -1,0 +1,168 @@
+# hxide's release packages, built on GitHub's runners:
+#
+#   - every night, if main has changed since the last one: the Linux and Windows packages as
+#     the "nightly" pre-release, replaced each time (Actions > release > Run workflow does one now)
+#   - a pushed tag v*: the same packages, as a draft release of that name, to check and publish
+#
+# The Windows package needs clang-23.exe built with RISC-V (tools/release/build-clang-windows.ps1),
+# which takes a couple of hours on a Windows runner: it's built once and kept in the cache, keyed by
+# that script, which names the LLVM version. The packages themselves are made on Ubuntu 24.04 by
+# tools/release.sh and tools/release-windows.sh, so Linux programs built with them need glibc 2.39
+# or newer, as before.
+name: release
+
+on:
+  schedule:
+    - cron: '17 6 * * *'                  # 06:17 UTC, after a day of pushes in America
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LLVM_VERSION: 23.1.8
+  LLVM_TAR: LLVM-23.1.8-Linux-X64.tar.zst
+  PY_RELEASE: '20261215'
+  PY_TAR: cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+  MINGW_RELEASE: '20261215'
+  MINGW_ZIP: llvm-mingw-20261215-ucrt-x86_64.zip
+  MINGW_SHA256: ''                        # llvm-mingw publishes no checksums: pinned after the first build
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # Is there anything new for tonight? A tag or a run by hand always builds.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.c.outputs.build }}
+    steps:
+      - id: c
+        run: |
+          if [ "${{ github.event_name }}" != schedule ]; then echo build=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          last=$(gh api "repos/${{ github.repository }}/git/ref/tags/nightly" -q .object.sha 2>/dev/null || true)
+          echo "main: ${{ github.sha }}, last nightly: ${last:-none}"
+          if [ "$last" = "${{ github.sha }}" ]; then echo build=false; else echo build=true; fi >> "$GITHUB_OUTPUT"
+
+  clang-windows:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/llvm/clang-23.exe
+          key: clang-windows-${{ hashFiles('tools/release/build-clang-windows.ps1') }}
+      - name: MSYS2's cmake, ninja and gcc
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed tar xz mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-gcc
+      - name: Build clang-23.exe
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: tools\release\build-clang-windows.ps1 -Jobs ([Environment]::ProcessorCount)
+      - name: Check it
+        shell: pwsh
+        run: |
+          & build\llvm\clang-23.exe --version
+          & build\llvm\clang-23.exe --print-targets | Select-String 'riscv32|arm |x86-64'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clang-23-windows
+          path: build/llvm/clang-23.exe
+          retention-days: 3
+
+  packages:
+    needs: clang-windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hxide
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxui
+          path: hxui
+      - uses: actions/checkout@v4
+        with:
+          repository: MicrogarbageLabs/hxci
+          path: hxci
+      - name: What the scripts need
+        run: |
+          sudo apt-get update
+          GCCV=$(ls /usr/lib/gcc/x86_64-linux-gnu | sort -V | tail -1)
+          sudo apt-get install -y clang gcc-mingw-w64-x86-64 zstd xz-utils unzip zip \
+              libc6-dev libcrypt-dev linux-libc-dev libgcc-$GCCV-dev libstdc++-$GCCV-dev \
+              libncurses6 libtinfo6
+          git -C hxui log --oneline -1
+          git -C hxci log --oneline -1
+      - name: Download LLVM, Python and llvm-mingw
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh release download "llvmorg-$LLVM_VERSION" -R llvm/llvm-project -p "$LLVM_TAR"
+          gh attestation verify "$LLVM_TAR" --repo llvm/llvm-project
+          gh release download "$PY_RELEASE" -R astral-sh/python-build-standalone -p "$PY_TAR" -p SHA256SUMS
+          grep -F " $PY_TAR" SHA256SUMS | sha256sum -c -
+          gh release download "$MINGW_RELEASE" -R mstorsjo/llvm-mingw -p "$MINGW_ZIP"
+          sha256sum "$LLVM_TAR" "$PY_TAR" "$MINGW_ZIP"
+          if [ -n "$MINGW_SHA256" ]; then echo "$MINGW_SHA256  $MINGW_ZIP" | sha256sum -c -; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: clang-23-windows
+          path: ${{ runner.temp }}
+      - name: Version
+        id: v
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then echo "ver=${{ github.ref_name }}"; else echo ver=nightly; fi >> "$GITHUB_OUTPUT"
+      - name: The Linux package
+        working-directory: hxide
+        run: tools/release.sh "$RUNNER_TEMP/$LLVM_TAR" "$RUNNER_TEMP/$PY_TAR" "$RUNNER_TEMP/$MINGW_ZIP" "${{ steps.v.outputs.ver }}"
+      - name: The Windows package
+        working-directory: hxide
+        run: tools/release-windows.sh "$RUNNER_TEMP/$MINGW_ZIP" "$RUNNER_TEMP/clang-23.exe" "${{ steps.v.outputs.ver }}"
+      - name: Check the Linux package builds the examples (hxide puts its own toolchain first in PATH)
+        working-directory: hxide/dist/release-pkg
+        run: |
+          cd "hxide-${{ steps.v.outputs.ver }}-linux-x86_64/examples/thermostat"
+          ../../hxide build -t pro
+          ../../hxide test -t pro
+          ../../hxide build -t pro-windows
+          file dist/pro-windows/debug/thermostat.exe
+      - name: Checksums
+        working-directory: hxide/dist/release-pkg
+        run: |
+          V=${{ steps.v.outputs.ver }}
+          sha256sum "hxide-$V-linux-x86_64.tar.xz" "hxide-$V-windows-x86_64.zip" > "hxide-$V-sha256.txt"
+          cat "hxide-$V-sha256.txt"
+          ls -la
+      - name: Publish the nightly
+        if: github.ref_type != 'tag'
+        working-directory: hxide/dist/release-pkg
+        run: |
+          gh release delete nightly -R "${{ github.repository }}" --cleanup-tag -y || true
+          git -C "$GITHUB_WORKSPACE/hxide" push -f origin "${{ github.sha }}:refs/tags/nightly"
+          cat > notes.md <<EOF
+          The latest build of \`main\`, made every night when it has changed: commit ${{ github.sha }}, $(date -u '+%Y-%m-%d %H:%M UTC'). hxui at $(git -C "$GITHUB_WORKSPACE/hxui" rev-parse --short HEAD), hxci at $(git -C "$GITHUB_WORKSPACE/hxci" rev-parse --short HEAD).
+
+          It's untested beyond hxide's CI: for something settled, take the latest [release](https://github.com/${{ github.repository }}/releases/latest). The files are the same as a release's, named \`nightly\` in place of a version.
+          EOF
+          gh release create nightly -R "${{ github.repository }}" --prerelease --latest=false \
+              --title "hxide nightly" --notes-file notes.md --verify-tag \
+              hxide-nightly-linux-x86_64.tar.xz hxide-nightly-windows-x86_64.zip hxide-nightly-sha256.txt
+      - name: A draft release for the tag
+        if: github.ref_type == 'tag'
+        working-directory: hxide/dist/release-pkg
+        run: |
+          V=${{ github.ref_name }}
+          gh release create "$V" -R "${{ github.repository }}" --draft --verify-tag \
+              --title "hxide ${V#v}" --notes "Built by the release workflow. Notes to come." \
+              "hxide-$V-linux-x86_64.tar.xz" "hxide-$V-windows-x86_64.zip" "hxide-$V-sha256.txt"

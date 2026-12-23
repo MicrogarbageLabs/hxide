@@ -2,7 +2,7 @@
 
 A small IDE and debugger for C, C++ and Rust on Linux and Windows, drawn with [hxui](https://github.com/MicrogarbageLabs/hxui) on the GPU.
 
-**Download:** the [releases](https://github.com/MicrogarbageLabs/hxide/releases) have a folder for Linux and one for Windows, each with its own clang, lld, lldb-dap and clangd, so nothing else needs installing.
+**Download:** the [releases](https://github.com/MicrogarbageLabs/hxide/releases) have a folder for Linux and one for Windows, each with its own clang, lld, lldb-dap and clangd, so nothing else needs installing. The [nightly](https://github.com/MicrogarbageLabs/hxide/releases/tag/nightly) is the latest `main`, built every night it changes.
 
 ![hxide with the thermostat example open: the project tree, main.c with clangd ready, and a build in the output pane](docs/screenshots/editor.png)
 
@@ -127,6 +127,8 @@ Without clang installed, `HXIDE_CC=gcc HXIDE_CXX=g++` builds the same way.
 **For Windows:** `build/boot/hxide build release -t windows` cross-compiles `dist/windows/release/hxide.exe` with MinGW-w64 (`sudo apt install mingw-w64`). On Windows itself, the Windows release builds it the same way: `hxide.exe build release -t windows`. What differs between the two systems is in `src/plat.h`, with `plat_posix.c` and `plat_win.c` behind it: starting programs and their process groups (a Job object on Windows), pipes, paths, the project lock and the trash (the Recycle Bin). `hxide test release -t windows` runs the unit tests as Windows programs, under wine here.
 
 ### Releases with their own toolchain
+
+GitHub builds them: `.github/workflows/release.yml` makes both packages every night that `main` has changed, as the [nightly](https://github.com/MicrogarbageLabs/hxide/releases/tag/nightly) pre-release, and a pushed `v*` tag gets them as a draft release of that name. The Windows package's RISC-V clang is built there once and cached. The scripts below are what it runs, and they work here too.
 
 `tools/release.sh` makes `dist/release-pkg/hxide-VERSION-linux-x86_64/` and its `.tar.xz`: hxide with clang, lld, lldb-dap and clangd from LLVM's official release, the Python that LLVM's lldb was built against, and a sysroot of glibc's and Linux's headers and GCC's runtime from this machine. With it unpacked, nothing else needs installing. hxide puts the folder's `toolchain/bin` first in PATH, and clang finds the sysroot through `clang.cfg` beside it (clangd too). `LICENSES/THIRD_PARTY.md` names each component and its license.
 
